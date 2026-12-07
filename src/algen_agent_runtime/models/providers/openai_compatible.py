@@ -24,6 +24,7 @@ from algen_agent_runtime.types.contracts import (
     ModelRequest,
     ModelResponse,
     ModelStreamEvent,
+    ProviderHealthCheck,
     Role,
     TokenUsage,
     ToolCall,
@@ -751,10 +752,28 @@ class OpenAICompatibleProvider:
             ) from exc
 
     async def health(self) -> bool:
+        return (await self.health_check()).healthy
+
+    async def health_check(self) -> ProviderHealthCheck:
+        """Probe ``GET /models`` with the provider's credentials.
+
+        A rejected credential (401) or permission (403) is down: every request would fail the
+        same way until the key is replaced, and up to 0.2.0b5 it counted as healthy. A 5xx or a
+        connection failure is down too. Any other answer is up, as before: a gateway without
+        ``/models`` answers 404 (or another 4xx) while serving the model, and a 429 is a key
+        that works.
+        """
         try:
             response = await self._client.get(
                 self._base_url + "/models", headers=await self._auth_headers(), timeout=5
             )
-            return response.status_code < 500
         except httpx.HTTPError:
-            return False
+            return ProviderHealthCheck(healthy=False, reason="unreachable")
+        status = response.status_code
+        if status == 401:
+            return ProviderHealthCheck(healthy=False, reason=ErrorKind.AUTHENTICATION.value)
+        if status == 403:
+            return ProviderHealthCheck(healthy=False, reason=ErrorKind.AUTHORIZATION.value)
+        if status >= 500:
+            return ProviderHealthCheck(healthy=False, reason=ErrorKind.UNAVAILABLE.value)
+        return ProviderHealthCheck(healthy=True)

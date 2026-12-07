@@ -771,8 +771,10 @@
    ],
    "run.failed": [
     "error",
+    "error_kind",
     "limit",
-    "reason"
+    "reason",
+    "retryable"
    ],
    "run.started": [
     "agent"

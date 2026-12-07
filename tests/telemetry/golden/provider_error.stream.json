@@ -209,13 +209,17 @@
     },
     {
       "payload": {
-        "error": "str"
+        "error": "str",
+        "error_kind": "str",
+        "reason": "str",
+        "retryable": "bool"
       },
       "type": "run.failed"
     }
   ],
   "logs": [
-    "error:agent_run_failed"
+    "error:agent_run_failed",
+    "warning:model_provider_credentials_rejected"
   ],
   "metrics": [
     {
@@ -251,6 +255,13 @@
         "purpose": "str"
       },
       "name": "algen_agent_runtime.model.calls"
+    },
+    {
+      "attributes": {
+        "error_kind": "str",
+        "provider": "str"
+      },
+      "name": "algen_agent_runtime.model.provider.credentials_rejected"
     },
     {
       "attributes": {

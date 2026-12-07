@@ -140,6 +140,18 @@ class ErrorKind(StrEnum):
     UNKNOWN = "unknown"
 
 
+class ProviderHealthCheck(StrictModel):
+    """A model provider's health with the reason it is down.
+
+    ``reason`` is a short, content-free code such as ``authentication`` (the provider rejected
+    the credentials, so no request can succeed until they are replaced), ``authorization``,
+    ``unavailable`` or ``unreachable``. ``/health/ready`` reports it for the provider's entry.
+    """
+
+    healthy: bool
+    reason: str | None = None
+
+
 class ModelCapabilities(StrictModel):
     chat: bool = True
     streaming: bool = False

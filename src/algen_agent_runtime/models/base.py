@@ -15,6 +15,7 @@ from algen_agent_runtime.exceptions.errors import (
     InvalidToolCallError,
     MeterRefusedError,
     ProviderError,
+    rejects_credentials,
 )
 from algen_agent_runtime.models.metering import (
     DEFAULT_RESERVED_OUTPUT_TOKENS,
@@ -79,6 +80,8 @@ class ProviderHealth:
     consecutive_failures: int = 0
     opened_at: float | None = None
     latency_ms: float = 0
+    # The kind of the last credential rejection (401/403), until a call succeeds again.
+    credentials_rejected: ErrorKind | None = None
 
 
 class SlidingWindowRateLimiter:
@@ -162,6 +165,9 @@ class ModelRouter:
         self._call_counter = metric_instrument("algen_agent_runtime.model.calls")
         self._call_duration = metric_instrument("algen_agent_runtime.model.call.duration")
         self._token_counter = metric_instrument("algen_agent_runtime.model.tokens")
+        self._rejection_counter = metric_instrument(
+            "algen_agent_runtime.model.provider.credentials_rejected"
+        )
 
     def _observe_call(
         self,
@@ -203,6 +209,65 @@ class ModelRouter:
                     )
         except Exception:
             logger.debug("model_metrics_failed", exc_info=True)
+        self._track_credentials(registration_id, error)
+
+    def _track_credentials(self, registration_id: str, error: BaseException | None) -> None:
+        """Note when a provider starts rejecting its credentials, and when it accepts them again.
+
+        Each change is logged once (``model_provider_credentials_rejected`` as a warning,
+        ``model_provider_credentials_accepted`` as info) and a rejection is counted in
+        ``algen_agent_runtime.model.provider.credentials_rejected``, so a host can alert once
+        rather than on every failed call. Other errors leave the state as it is.
+        """
+        health = self._health.get(registration_id)
+        if health is None:
+            return
+        if isinstance(error, ProviderError) and rejects_credentials(error):
+            if health.credentials_rejected is None:
+                logger.warning(
+                    "model_provider_credentials_rejected",
+                    provider=registration_id,
+                    error_kind=error.error_kind.value,
+                    status_code=error.status_code,
+                )
+                try:
+                    self._rejection_counter.add(
+                        1, {"provider": registration_id, "error_kind": error.error_kind.value}
+                    )
+                except Exception:
+                    logger.debug("model_metrics_failed", exc_info=True)
+            health.credentials_rejected = error.error_kind
+        elif error is None and health.credentials_rejected is not None:
+            logger.info("model_provider_credentials_accepted", provider=registration_id)
+            health.credentials_rejected = None
+
+    def _rejected_everywhere(
+        self, profiles: Sequence[ModelProfile], allowlist: frozenset[str]
+    ) -> ProviderError | None:
+        """A non-retryable error when every allowed candidate's credentials were rejected.
+
+        The router stops trying a provider whose circuit has opened, so without this a revoked
+        key would surface as "no healthy model" between probes instead of as what it is.
+        """
+        kinds: set[ErrorKind] = set()
+        names: list[str] = []
+        for profile in profiles:
+            if profile.provider is None or profile.model is None:
+                continue
+            if allowlist and f"{profile.provider}/{profile.model}" not in allowlist:
+                continue
+            health = self._health.get(profile.provider)
+            if health is None or health.credentials_rejected is None:
+                return None
+            kinds.add(health.credentials_rejected)
+            if profile.provider not in names:
+                names.append(profile.provider)
+        if not names:
+            return None
+        kind = kinds.pop() if len(kinds) == 1 else ErrorKind.AUTHENTICATION
+        return ProviderError(
+            "model provider credentials were rejected: " + ", ".join(names), kind, False
+        )
 
     async def _capabilities(
         self,
@@ -384,6 +449,9 @@ class ModelRouter:
         """
         candidates = await self.candidates(profiles, allowlist)
         if not candidates:
+            rejected = self._rejected_everywhere(profiles, allowlist)
+            if rejected is not None:
+                raise rejected
             raise CapabilityError("no healthy allowed model satisfies required capabilities")
         errors: list[str] = []
         failures: list[ProviderError] = []
@@ -500,6 +568,9 @@ class ModelRouter:
         """
         candidates = await self.candidates(profiles, allowlist)
         if not candidates:
+            rejected = self._rejected_everywhere(profiles, allowlist)
+            if rejected is not None:
+                raise rejected
             raise CapabilityError("no healthy allowed streaming model is available")
         errors: list[str] = []
         failures: list[ProviderError] = []

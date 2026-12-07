@@ -83,6 +83,7 @@ from algen_agent_runtime.events.contracts import (
     RunEvent,
 )
 from algen_agent_runtime.exceptions.errors import (
+    CREDENTIALS_REJECTED_REASON,
     AlgenAgentRuntimeError,
     BudgetExceededError,
     CapabilityError,
@@ -99,6 +100,8 @@ from algen_agent_runtime.exceptions.errors import (
     StoreUnavailableError,
     ToolExecutionError,
     VerificationError,
+    provider_error_of,
+    rejects_credentials,
     runtime_error_type,
 )
 from algen_agent_runtime.memory.contracts import LearnedMemoryStore, MemoryReceipt
@@ -1757,6 +1760,15 @@ class AgentRuntime:
         current.error = self._safe_error(exc)
         current.error_type = runtime_error_type(exc)
         failed: dict[str, Any] = {"error": current.error}
+        # A model provider's error kind, and a stable reason when it rejected the credentials
+        # (0.2.0b6), so a host need not match the error text.
+        provider_error = provider_error_of(exc)
+        if provider_error is not None:
+            failed.update(
+                error_kind=provider_error.error_kind.value, retryable=provider_error.retryable
+            )
+            if rejects_credentials(provider_error):
+                failed.update(reason=CREDENTIALS_REJECTED_REASON)
         limit = exc.limit if isinstance(exc, BudgetExceededError) else None
         if limit is not None:
             current.limit_reached = limit

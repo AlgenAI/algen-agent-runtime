@@ -228,6 +228,14 @@ RUNTIME_METRICS: tuple[MetricSpec, ...] = (
         "Model tool calls whose arguments were not a JSON object, by model",
         _MODELS,
     ),
+    _spec(
+        "model.provider.credentials_rejected",
+        "counter",
+        "{change}",
+        ("provider", "error_kind"),
+        "Times a model provider started rejecting its credentials (once until it accepts them)",
+        _MODELS,
+    ),
     # Tools
     _spec(
         "tool.calls",
