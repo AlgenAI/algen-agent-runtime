@@ -24,6 +24,10 @@ RUN_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "This request needed more work than the assistant is allowed for one answer. "
             "Try a narrower question."
         ),
+        "provider_credentials_rejected": (
+            "The AI model provider rejected this service's credentials, so this request was not "
+            "run. An administrator needs to update them; trying again will not help."
+        ),
         "timeout": "This request took too long and was stopped. Please try again.",
         "timeout_during_recovery": "This request took too long and was stopped. Please try again.",
     }

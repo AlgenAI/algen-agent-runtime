@@ -13,8 +13,34 @@ host code are listed in the `algen-runtime-host` skill
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- `/health/ready` now reports an OpenAI-compatible provider (OpenAI, Anthropic, Azure OpenAI and
+  the other adapters) `down` when `GET /models` answers 401 or 403. A service whose key is revoked
+  or lacks access was reported ready before; with `runtime.readiness.model_providers: all` (or
+  when it is the only provider under `any`) it now answers 503 until the key is fixed. 404, 429
+  and other 4xx answers still count as up. (#163)
+
+### You can now remove
+
+- Host code that detects a rejected model key by matching provider error text (`HTTP 401`,
+  `invalid x-api-key`, `authentication_error`) or by calling the provider on a timer: read
+  `run.failed` `reason: provider_credentials_rejected` (or `error_kind`), the readiness reason
+  `authentication` / `authorization`, the `algen_agent_runtime.model.provider.credentials_rejected`
+  metric or the `AlgenRuntimeModelCredentialsRejected` alert instead. (#163)
+
 ### Fixed
 
+- A provider that rejects its credentials is no longer reported healthy: `health()` treated every
+  status below 500 as up, so a revoked key kept `/health/ready` green while every call failed.
+  The readiness entry now says why (`"provider.anthropic": {"status": "down", "reason":
+  "authentication"}`) instead of `probe failed`. (#163)
+- A conversation turn whose run failed because the provider rejected the credentials no longer
+  tells the user to try again: it says an administrator must update them, with `retryable: false`.
+  (#163)
+- With the circuit open after credential rejections, a model call fails with a non-retryable
+  `ProviderError` (`error_kind` `authentication` or `authorization`) naming the providers, instead
+  of `CapabilityError("no healthy allowed model ...")`, so the run reports the real cause. (#163)
 - A credential-named argument whose value holds no credential, a boolean or null (a flag such as
   `rotate_approval_secret: true`) or exactly a secret reference (`api_key: env://OPENAI_API_KEY`,
   `secret://prod/openai`), is shown to the approver as it is instead of `[REDACTED len=…
@@ -30,6 +56,23 @@ host code are listed in the `algen-runtime-host` skill
   the remediation was reported rejected and the invoice was held. Their plan and route nodes no
   longer look at clarifications either. A test now runs both examples approved and rejected as
   the CLI does.
+
+### Added
+
+- `ProviderHealthCheck(healthy, reason)` and `OpenAICompatibleProvider.health_check()`: a probe
+  that says why a provider is down (`authentication`, `authorization`, `unavailable`,
+  `unreachable`). Readiness uses a provider's `health_check()` when it has one and reports its
+  reason. (#163)
+- `run.failed` carries `error_kind` and `retryable` when a model provider error ended the run, and
+  `reason: provider_credentials_rejected` when the provider rejected the credentials;
+  `RUN_FAILURE_MESSAGES` has a user-safe text for it. `rejects_credentials()`,
+  `provider_error_of()` and `CREDENTIALS_REJECTED_REASON` in `algen_agent_runtime.exceptions.errors`.
+  (#163)
+- A once-per-incident signal: the counter `algen_agent_runtime.model.provider.credentials_rejected`
+  (`provider`, `error_kind`) and the log lines `model_provider_credentials_rejected` (warning) and
+  `model_provider_credentials_accepted` (info), emitted when a provider starts rejecting its
+  credentials and when a call succeeds again; the alert rule `AlgenRuntimeModelCredentialsRejected`
+  (`page`). (#163)
 
 ## [0.2.0b5] - 2026-11-16
 

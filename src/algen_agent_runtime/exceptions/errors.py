@@ -281,6 +281,29 @@ class MCPNotConnectedError(ToolExecutionError):
         }
 
 
+CREDENTIALS_REJECTED_REASON = "provider_credentials_rejected"
+"""The ``run.failed`` reason when a model provider rejected the service's credentials."""
+
+
+def provider_error_of(exc: BaseException) -> ProviderError | None:
+    """The model provider error that caused ``exc``: ``exc`` itself, or the nearest one in its
+    ``__cause__`` / ``__context__`` chain; ``None`` when no provider error is involved."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        if isinstance(current, ProviderError):
+            return current
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def rejects_credentials(error: ProviderError) -> bool:
+    """Whether the provider rejected the service's credentials (401 ``authentication`` or 403
+    ``authorization``): no retry can fix it until an administrator replaces them."""
+    return error.error_kind in (ErrorKind.AUTHENTICATION, ErrorKind.AUTHORIZATION)
+
+
 def runtime_error_type(exc: BaseException) -> str | None:
     """The class name ``RunResult.error_type`` records for ``exc``.
 
