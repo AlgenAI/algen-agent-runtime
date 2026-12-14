@@ -50,9 +50,14 @@ LINES: list[tuple[str | None, str | None, str | None]] = [
 def _source(folder: str, ref: str | None) -> str:
     path = f".agents/skills/{folder}/SKILL.md"
     if ref is None:
-        return (ROOT / path).read_text()
+        return (ROOT / path).read_text(encoding="utf-8")
     return subprocess.run(
-        ["git", "show", f"{ref}:{path}"], cwd=ROOT, check=True, capture_output=True, text=True
+        ["git", "show", f"{ref}:{path}"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
     ).stdout
 
 
@@ -130,14 +135,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if docs/docs.html is stale")
     args = parser.parse_args()
-    current = DOCS.read_text()
+    current = DOCS.read_text(encoding="utf-8")
     updated = sync(current)
     if args.check:
         if updated != current:
             print("docs/docs.html skills are out of date: run scripts/sync_docs_skills.py")
             sys.exit(1)
         return
-    DOCS.write_text(updated)
+    DOCS.write_text(updated, encoding="utf-8")
 
 
 if __name__ == "__main__":

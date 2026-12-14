@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import uuid
 from collections.abc import Iterator
@@ -206,7 +207,8 @@ def test_cli_keygen_sign_and_verify(
     with pytest.raises(SystemExit) as done:
         main(["plugin", "keygen", str(key_file)])
     assert done.value.code == 0
-    assert key_file.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":  # Windows has no mode bits: os.chmod sets only the read-only flag
+        assert key_file.stat().st_mode & 0o777 == 0o600
     public_key = capsys.readouterr().out.split("public key: ")[1].strip()
 
     with pytest.raises(SystemExit) as done:

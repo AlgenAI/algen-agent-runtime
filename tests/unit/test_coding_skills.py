@@ -167,7 +167,11 @@ def test_install_refuses_a_symlinked_skills_directory(
     elsewhere.mkdir()
     link = project / linked
     link.parent.mkdir(parents=True, exist_ok=True)
-    link.symlink_to(elsewhere, target_is_directory=True)
+    try:
+        link.symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        # Windows refuses unless Developer Mode is on or the user may create symbolic links.
+        pytest.skip("this OS refuses to create symbolic links for this user")
 
     code, out, err = _skills(capsys, "install", "--path", str(project), "--force")
 

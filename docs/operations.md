@@ -2950,6 +2950,19 @@ standard-library launcher (`python -I -S .../_sandbox_exec.py`) that applies the
 removes every variable not on the list and then `exec`s the wrapper or command, so the limits
 hold for everything the child starts. The defaults change nothing for existing configurations.
 
+**POSIX only.** Resource limits, the launcher and process groups need a POSIX system (Linux,
+macOS); on Windows (`POSIX` false in `security/sandbox.py`):
+
+- `limits` is refused: the call fails with `ConfigurationError` ("resource limits are supported
+  on POSIX only") before anything starts;
+- there is no launcher: `env_allowlist` still filters the environment the child is started with,
+  and a `wrapper` is still put in front of the command, but the wrappers named above (`bwrap`,
+  `nsjail`, `firejail`, `sandbox-exec`) are Linux and macOS programs;
+- children do not start in a new session, and a timeout or cancellation kills only the child,
+  not processes it started.
+
+Run untrusted stdio servers and `core.subprocess` on Linux with a wrapper.
+
 **A stdio server's `env`.** A value may be an `env://NAME` reference, resolved from the Runtime's
 environment when the server starts (before the MCP package is imported); a missing variable is a
 `ConfigurationError`. From 0.2.0b4 a variable whose name names a credential (`GITHUB_TOKEN`,

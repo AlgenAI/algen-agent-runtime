@@ -41,12 +41,17 @@ CONTEXT = ToolContext(
 class _SlowStore(InMemoryToolExecutionStore):
     """Each write takes a few loop turns after it lands, as a database round trip does."""
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.completing = asyncio.Event()
+
     async def begin(self, context: ToolContext, tool_name: str) -> tuple[ToolExecutionRecord, bool]:
         reserved = await super().begin(context, tool_name)
         await asyncio.sleep(0.01)
         return reserved
 
     async def complete(self, idempotency_key: str, result: ToolResult) -> None:
+        self.completing.set()
         await asyncio.sleep(0.01)
         await super().complete(idempotency_key, result)
 
@@ -144,7 +149,9 @@ async def test_cancelled_again_while_the_failure_is_recorded(
 async def test_cancelled_while_the_result_is_recorded() -> None:
     executor, store = _executor(SideEffect.WRITE)
     call = _call(executor, "k1")
-    await asyncio.sleep(0.215)  # the handler returned; complete is being written
+    # The handler returned and complete is being written. Waiting for the write, not a fixed
+    # time, keeps this exact on clocks with coarse timers (Windows sleeps in ~16 ms steps).
+    await asyncio.wait_for(store.completing.wait(), timeout=5)
     call.cancel()
     with pytest.raises(asyncio.CancelledError):
         await call

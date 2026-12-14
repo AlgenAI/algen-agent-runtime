@@ -62,7 +62,8 @@ CHANGE_GROUPS = {
 }
 
 
-ADDRESS = re.compile(r" at 0x[0-9a-f]+")
+# Windows prints addresses in upper case (" at 0x000001F2A8D60...").
+ADDRESS = re.compile(r" at 0x[0-9a-f]+", re.IGNORECASE)
 FORWARD = re.compile(r"ForwardRef\('([^']+)'\)")
 CLASS = re.compile(r"<class '(?:[\w.]+\.)?(\w+)'>")
 QUALIFIED = re.compile(r"\b(?:[a-z_][a-z0-9_]*\.)+([A-Za-z_]\w*)")

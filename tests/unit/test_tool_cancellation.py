@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -198,9 +199,7 @@ async def test_a_process_tool_is_killed(tmp_path: Path) -> None:
 
     pid = int(pid_file.read_text())
     for _ in range(300):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not _running(pid):
             break
         await asyncio.sleep(0.01)
     else:
@@ -209,6 +208,29 @@ async def test_a_process_tool_is_killed(tmp_path: Path) -> None:
     await _assert_stopped(runtime, model, run_id)
     assert (await _record(runtime, run_id)).status == ToolExecutionStatus.INDETERMINATE
     await runtime.shutdown(grace_seconds=1)
+
+
+def _running(pid: int) -> bool:
+    """Whether process ``pid`` is still running, without signalling it."""
+    if sys.platform == "win32":
+        # os.kill(pid, 0) is no probe on Windows: it calls TerminateProcess with exit code 0.
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 class FakeSecrets:

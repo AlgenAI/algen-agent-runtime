@@ -30,6 +30,20 @@ host code are listed in the `algen-runtime-host` skill
   the remediation was reported rejected and the invoice was held. Their plan and route nodes no
   longer look at clarifications either. A test now runs both examples approved and rejected as
   the CLI does.
+- The project code scan (`scan_project_code`, used by `algen-agent-runtime check`) reports
+  locations with forward slashes on every platform (`src/app.py:14`); on Windows it reported
+  `src\app.py:14`.
+- The unit tests pass on Windows: `scripts/api_surface.py` strips upper-case object addresses,
+  `scripts/sync_docs_skills.py` and its test read files as UTF-8, timing tests wait for the event
+  they test instead of a fixed delay, and tests of POSIX-only behaviour (file mode bits, symbolic
+  links where the OS refuses them, the Linux release workflow) skip or narrow their check on
+  Windows with the reason. Assertions on Linux and macOS are unchanged.
+
+### Documentation
+
+- The subprocess sandbox's resource limits, launcher and process-group kill are POSIX-only; the
+  [operations guide](docs/operations.md#subprocess-and-mcp-stdio-sandboxing) and the README now
+  say what applies on Windows.
 
 ## [0.2.0b5] - 2026-11-16
 

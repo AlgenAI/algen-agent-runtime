@@ -21,7 +21,7 @@ def _sync_module():  # type: ignore[no-untyped-def]
 
 def test_the_docs_page_has_the_current_skills() -> None:
     sync = _sync_module()
-    page = (ROOT / "docs/docs.html").read_text()
+    page = (ROOT / "docs/docs.html").read_text(encoding="utf-8")
     _, last, ref = sync.LINES[-1]
     assert last is None and ref is None, "the newest line must read the working tree"
 
@@ -37,7 +37,7 @@ def test_the_docs_page_has_the_current_skills() -> None:
 
 def test_a_skill_added_later_is_shown_only_from_its_first_release() -> None:
     sync = _sync_module()
-    page = (ROOT / "docs/docs.html").read_text()
+    page = (ROOT / "docs/docs.html").read_text(encoding="utf-8")
 
     for file_id, since in sync.SINCE.items():
         assert sync.gated_lines(file_id)[0][0] == since

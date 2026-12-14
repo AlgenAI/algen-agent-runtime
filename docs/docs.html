@@ -3216,6 +3216,7 @@ mcp.auth_required → {"code": "mcp_not_connected", "server": "linear", "token_s
               --proc, /proc, --dev, /dev, --tmpfs, /tmp,
               --unshare-all, --die-with-parent, --new-session, --]</code></pre></div>
         <p>Limits and a scrubbed environment are not isolation: without a wrapper a child reads every file and reaches every host the Runtime&#39;s user can. See <a href="https://github.com/AlgenAI/algen-agent-runtime/blob/main/docs/operations.md#subprocess-and-mcp-stdio-sandboxing" target="_blank" rel="noopener noreferrer">Operations · sandboxing</a> for complete wrapper examples.</p>
+        <p><strong>POSIX only.</strong> Resource limits and process groups need Linux or macOS. On Windows <code>limits</code> is refused with a <code>ConfigurationError</code>, there is no launcher (<code>env_allowlist</code> and <code>wrapper</code> still apply), and a timeout or cancellation kills only the child, not processes it started.</p>
         <h3 id="plugin-signing">Plugin signing<a class="anchor" href="#plugin-signing" aria-label="Link to this section">#</a></h3>
         <div class="term"><div class="term-head"><svg class="i"><use href="#i-terminal"/></svg>sign as the last build step</div><pre><span class="t-p">$ </span><span class="cmd">algen-agent-runtime plugin keygen signing-key.pem</span>   <span class="t-c"># prints the public key</span>
 <span class="t-p">$ </span><span class="cmd">algen-agent-runtime plugin sign src/acme_plugins --publisher acme --key env://ACME_PLUGIN_SIGNING_KEY --name crm --version 1.2.0</span>
