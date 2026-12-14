@@ -835,6 +835,48 @@ PAUSED_STATUSES = frozenset(
 )
 
 
+class RunPrincipal(StrictModel):
+    """Who a run acts for, and what they may do: the signed-in user's roles and permissions.
+
+    Given on ``RunRequest.principal``, it narrows the agent's tool permissions: a tool runs only
+    when both the agent's ``tool_permissions`` and the principal's ``permissions`` hold every
+    permission it requires. Tools read it from ``ToolContext.principal`` (to filter by access
+    control, for example). It is kept in memory only: the run's stored state, events and audits
+    carry its ``id`` and ``fingerprint``, never its roles or permissions.
+    """
+
+    id: str = Field(min_length=1, description="The principal's id, usually the user's.")
+    roles: frozenset[str] = frozenset()
+    permissions: frozenset[str] = Field(
+        description="The permissions the principal holds; a tool needs each one it requires."
+    )
+
+    @property
+    def fingerprint(self) -> str:
+        """SHA-256 (hex) of the principal's id, roles and permissions, sorted."""
+        return canonical_digest(
+            {"id": self.id, "roles": sorted(self.roles), "permissions": sorted(self.permissions)}
+        )
+
+    def reference(self) -> PrincipalReference:
+        return PrincipalReference(id=self.id, fingerprint=self.fingerprint)
+
+    def __repr__(self) -> str:
+        return (
+            f"RunPrincipal(id={self.id!r}, roles={len(self.roles)}, "
+            f"permissions={len(self.permissions)})"
+        )
+
+    __str__ = __repr__
+
+
+class PrincipalReference(StrictModel):
+    """What a run's stored state keeps of its principal: the id and the fingerprint only."""
+
+    id: str
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class RunRequest(StrictModel):
     agent: str
     agent_version: str | None = None
@@ -852,6 +894,13 @@ class RunRequest(StrictModel):
     stream: bool = False
     metadata: dict[str, str] = Field(default_factory=dict)
     overrides: RequestOverrides = Field(default_factory=lambda: RequestOverrides())
+    principal: RunPrincipal | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Who the run acts for (RunPrincipal); narrows the agent's tool permissions. "
+        "Never serialized: the run keeps it in memory and stores only its id and fingerprint.",
+    )
 
     @model_serializer(mode="wrap")
     def _omit_empty_attachments(self, handler: SerializerFunctionWrapHandler) -> Any:
@@ -1123,6 +1172,12 @@ class RunState(BaseModel):
         description="The child run each core.subagent call of this run is waiting for, by "
         "tool call id, while the child is paused for an approval or a clarification.",
     )
+    principal: PrincipalReference | None = Field(
+        default=None,
+        description="The id and fingerprint of the RunPrincipal the run acts for, never its "
+        "roles or permissions. A process that does not hold the principal itself (a restart, "
+        "another replica) runs the run's tools with no permissions until resume passes it again.",
+    )
     output_text: str | None = None
     rejected_output: str | None = Field(
         default=None,
@@ -1170,6 +1225,9 @@ class RunState(BaseModel):
             data.pop("caller_credentials", None)
         if isinstance(data, dict) and not self.delegated_runs:
             data.pop("delegated_runs", None)
+        # principal likewise, while unset.
+        if isinstance(data, dict) and self.principal is None:
+            data.pop("principal", None)
         # error_type and limit_reached (0.2.0b3) likewise.
         if isinstance(data, dict):
             for name in ("error_type", "limit_reached"):

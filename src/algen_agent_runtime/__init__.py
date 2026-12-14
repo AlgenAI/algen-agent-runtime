@@ -22,6 +22,7 @@ from algen_agent_runtime.types.contracts import (
     ArtifactDescriptor,
     ArtifactStatus,
     Citation,
+    RunPrincipal,
     RunRequest,
     RunResult,
 )
@@ -47,6 +48,7 @@ __all__ = [
     "MeterRefusedError",
     "RetrievalQuery",
     "RetrievedDocument",
+    "RunPrincipal",
     "RunRequest",
     "RunResult",
     "SourceDocument",

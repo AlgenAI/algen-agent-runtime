@@ -140,7 +140,10 @@ Runtime provides first-class client connectivity through `algen_agent_runtime.mc
 ## HTTP APIs
 
 Prefer declared `http_tools` in `agent.yaml` (docs/http-tools.md). `auth.type: caller` sends the
-signed-in user's credential from `ToolContext.credentials`. For code, use `remote_tool` or an
+signed-in user's credential from `ToolContext.credentials`. A tool that filters by the user's
+access reads `ToolContext.principal` (roles and permissions the host passed as
+`RunRequest.principal`, since 0.2.0b6, unreleased); declare the permission it needs in
+`required_permissions`, so a run that lost its principal cannot call it. For code, use `remote_tool` or an
 equivalent typed adapter backed by `SafeHttpClient` from `algen_agent_runtime.security.network`.
 Configure a fixed endpoint or an allowlisted host (`allowed_hosts`), deny private/internal networks
 by default (loopback, RFC 1918, link-local, carrier-grade NAT, multicast), protect against DNS

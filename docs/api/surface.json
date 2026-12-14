@@ -1156,7 +1156,7 @@
      "expire_paused_runs": "(self, *, clarification_timeout_seconds: 'float | None' = None, limit: 'int' = 1000) -> 'int'",
      "narrative": "(self, run_id: 'str', tenant_id: 'str') -> 'RunNarrative'",
      "recover": "(self, limit: 'int' = 1000, *, credentials_provider: 'RecoveryCredentialsProvider | None' = None) -> 'int'",
-     "resume": "(self, run_id: 'str', tenant_id: 'str', payload: 'Mapping[str, Any]', *, credentials: 'Mapping[str, str] | None' = None, decided_by: 'str | None' = None) -> 'RunState'",
+     "resume": "(self, run_id: 'str', tenant_id: 'str', payload: 'Mapping[str, Any]', *, credentials: 'Mapping[str, str] | None' = None, decided_by: 'str | None' = None, principal: 'RunPrincipal | None' = None) -> 'RunState'",
      "run": "(self, request: 'RunRequest', *, credentials: 'Mapping[str, str] | None' = None) -> 'RunResult'",
      "shutdown": "(self, grace_seconds: 'float' = 10.0) -> 'None'",
      "start": "(self, request: 'RunRequest', *, credentials: 'Mapping[str, str] | None' = None) -> 'RunState'",
@@ -1320,6 +1320,13 @@
      "vector_score": "float"
     }
    },
+   "RunPrincipal": {
+    "model": {
+     "id": "str",
+     "permissions": "frozenset[str]",
+     "roles": "frozenset[str]"
+    }
+   },
    "RunRequest": {
     "model": {
      "agent": "str",
@@ -1331,6 +1338,7 @@
      "metadata": "dict[str, str]",
      "overrides": "RequestOverrides",
      "parent_run_id": "str | None",
+     "principal": "RunPrincipal | None",
      "session_id": "str | None",
      "stream": "bool",
      "tenant_id": "str",

@@ -282,6 +282,7 @@ async def my_open_tickets(context: ToolContext) -> list[Ticket]:
   [HTTP API tools](http-tools.md#calling-the-api-as-the-signed-in-user).
 - A call that carries credentials is never served from, or stored in, the tool-result cache.
 - `ToolContext.secrets` is different: static deployment configuration, the same for every run.
+  Since 0.2.0b6 (unreleased) its values are left out of the context's `repr` too.
 - Raise `ToolNotAttemptedError` (from `algen_agent_runtime.exceptions`, a `ToolExecutionError`)
   when a tool refuses a call before contacting anything, as above. The ledger then records the
   call `failed`, not `indeterminate`, even for a write, so it needs no reconciliation and runs
@@ -291,6 +292,47 @@ async def my_open_tickets(context: ToolContext) -> list[Ticket]:
 - A `Toolkit` whose client cannot open at start (a missing credential, an upstream outage) leaves
   the service up and degraded (`toolkit.<name>` in readiness), and its calls are refused as not
   attempted until the client opens. `Toolkit(..., required=True)` fails the start instead.
+
+## The user's permissions (run principal)
+
+Since 0.2.0b6 (unreleased) a run can act with the signed-in user's permissions, not only the
+agent's. The host passes who the user is and what they may do as `RunRequest.principal`:
+
+```python
+from algen_agent_runtime import RunPrincipal, RunRequest
+
+principal = RunPrincipal(id=user.id, roles=frozenset(user.roles), permissions=frozenset(user.grants))
+result = await runtime.run(RunRequest(..., user_id=user.id, principal=principal))
+```
+
+```python
+@docs.tool(read())
+async def search_documents(query: str, context: ToolContext) -> list[Hit]:
+    """Search the documents the signed-in user may read."""
+    principal = context.principal  # None for a run started without one
+    return await index.search(query, roles=principal.roles if principal else ())
+```
+
+- **Effective permissions.** A tool runs only when both the agent's `tool_permissions` and the
+  principal's `permissions` hold every permission it requires (`ToolContext.permissions` is
+  their intersection), so the agent still caps a user with broader rights. A refusal is the same
+  `PolicyDeniedError` as for a permission the agent lacks. The permissions that reach only the
+  run's own state are the agent's alone: `context.read`, `context.write`, `skills.read` and
+  `user.ask`. Without a principal, nothing changes.
+- **Never stored.** The principal is kept in the process's memory. The run's state stores only
+  its `id` and `fingerprint` (`RunState.principal`); `RunRequest.principal` is left out of
+  `model_dump` and `repr`, and of events and audits. `ToolContext.principal` is read-only and
+  left out of the context's `repr` and `model_dump`.
+- **Pauses and restarts.** The process that started the run keeps the principal until the run
+  ends, so an approval or clarification resumed there needs nothing. Resumed in another process,
+  or recovered after a restart, the run's tools act for a principal with the stored id and no
+  permissions until `resume(..., principal=...)` passes it again (with the same `id`; its roles
+  and permissions may have changed).
+- **Delegation.** `core.subagent` passes the principal to the child run.
+- **Caching.** A call made with a principal is cached per principal (its id and fingerprint join
+  the cache key at every scope), so one user is never served another's cached result.
+- Conversation turns (`ConversationService`) and workflow agent steps do not take a principal
+  yet; start such runs with `Runtime.start` when the user's permissions must apply.
 
 ## Prechecks
 

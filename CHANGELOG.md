@@ -13,6 +13,29 @@ host code are listed in the `algen-runtime-host` skill
 
 ## [Unreleased]
 
+### You can now remove
+
+- **Per-user agent copies or tool wrappers that re-check the signed-in user's permissions**: pass
+  the user's roles and permissions as `RunRequest.principal` (docs/tool-authoring.md, "The user's
+  permissions (run principal)").
+
+### Security
+
+- `ToolContext.secrets` is left out of the context's `repr`, like `credentials`.
+
+### Added
+
+- `RunRequest.principal` (`RunPrincipal`: `id`, `roles`, `permissions`): a run acts with the
+  signed-in user's permissions. A tool runs only when both the agent's `tool_permissions` and the
+  principal's `permissions` allow it (`context.read`, `context.write`, `skills.read` and
+  `user.ask` stay the agent's). Tools read it from `ToolContext.principal`. It is held in memory;
+  the run's state keeps only its id and fingerprint (`RunState.principal`), and a process that
+  does not hold it runs the run's tools without permissions until `resume(..., principal=...)`
+  passes it again. `core.subagent` passes it to the child run; cached tool results are kept per
+  principal. Without a principal nothing changes. A run started with a principal checkpoints
+  `RunState.principal`, which 0.2.0b5 replicas cannot load: finish a rolling upgrade before hosts
+  pass principals.
+
 ### Fixed
 
 - A credential-named argument whose value holds no credential, a boolean or null (a flag such as
