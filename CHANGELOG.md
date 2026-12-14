@@ -53,6 +53,10 @@ host code are listed in the `algen-runtime-host` skill
   `algen-agent-runtime artifacts backfill-owners --from-metadata <key>` once. (#156)
 - Code that drives `MultiAgentWorkflowExecutor` itself only to pass an `agent_runner` (the hiring
   agent's offline mode): `create_app(..., workflow_agent_runner=...)`. (#156)
+- **Host wrappers around model providers, MCP clients or HTTP tools that decide whether a call may
+  leave the machine**, and host checks that refuse cloud providers in an air-gapped deployment:
+  pass an `EgressGate` to `build_container(egress_gate=...)` and set `network.mode: offline`
+  (docs/operations.md, "Egress gate and offline mode").
 
 ### Fixed
 
@@ -122,49 +126,33 @@ host code are listed in the `algen-runtime-host` skill
 
 ### Added
 
-- `ProviderHealthCheck(healthy, reason)` and `OpenAICompatibleProvider.health_check()`: a probe
-  that says why a provider is down (`authentication`, `authorization`, `unavailable`,
-  `unreachable`). Readiness uses a provider's `health_check()` when it has one and reports its
-  reason. (#163)
-- `run.failed` carries `error_kind` and `retryable` when a model provider error ended the run, and
-  `reason: provider_credentials_rejected` when the provider rejected the credentials;
-  `RUN_FAILURE_MESSAGES` has a user-safe text for it. `rejects_credentials()`,
-  `provider_error_of()` and `CREDENTIALS_REJECTED_REASON` in `algen_agent_runtime.exceptions.errors`.
-  (#163)
-- A once-per-incident signal: the counter `algen_agent_runtime.model.provider.credentials_rejected`
-  (`provider`, `error_kind`) and the log lines `model_provider_credentials_rejected` (warning) and
-  `model_provider_credentials_accepted` (info), emitted when a provider starts rejecting its
-  credentials and when a call succeeds again; the alert rule `AlgenRuntimeModelCredentialsRejected`
-  (`page`). (#163)
-- `CallGovernor` (`algen_agent_runtime.governance`), `GovernedModelCall`, `ModelCallGrant` and
-  `build_container(call_governor=...)`: an external policy service asked before every run drive,
-  model call and tool call; Traccia's is built from `governance_enabled`. Also
-  `ModelRouter(governor=...)`, `ToolExecutor(governor=...)` and `AgentRuntime(call_governor=...)`
-  for hosts that build these themselves.
-- `GovernanceDeniedError` (a `PolicyDeniedError`) with `code` `governance.blocked`,
-  `governance.approval_pending`, `governance.reshape_refused` or `governance.unavailable`;
-  `run.failed` carries `reason: governance_denied` and the `code`.
-- `create_app(..., workflow_agent_runner=...)` and `WorkflowService(..., agent_runner=...)`: the
-  runner answers the agent steps of every workflow run the service starts, resumes or recovers,
-  for a deterministic or offline mode. (#156)
-- `algen-agent-runtime artifacts backfill-owners --tenant T --from-metadata KEY [--dry-run]
-  [--batch-size N]` and `backfill_artifact_owners(store, tenant_id, key, ...)` /
-  `OwnerAssignment` in `algen_agent_runtime.artifacts`: give artifacts stored before 0.2.0b4 (no
-  owner, no run) the owner a metadata key names, audited as `artifact.owner_assigned`. The memory,
-  PostgreSQL and S3 stores implement `assign_owners_from_metadata`. (#156)
-- `MESSAGE_STORED_EVENT_TYPES` and `MESSAGE_SETTLED_EVENT_TYPES` in
-  `algen_agent_runtime.events.contracts`. (#156)
-- `algen_agent_runtime.security` exports `create_safe_http_client`, `validate_outbound_url`,
-  `AesGcmCipher`, `DecryptionError`, `SecretCipher` and `generate_key`;
-  `AesGcmCipher.needs_rotation(sealed)` says whether a value was sealed with an older key. (#156)
-
-### Added
-
 - `local` on a provider entry marks it as local (`true`) or cloud (`false`) for the
   `local_first` and `cloud_first` routing preferences. Only `ollama` and `local_transformers`
   counted as local, so a local server behind `openai_compatible` (llama.cpp, vLLM, LM Studio) was
   ranked as a cloud provider. Unset keeps each type's default. See
   [providers](docs/providers.md#local-and-cloud-providers).
+- An egress gate: `build_container(egress_gate=...)` takes an `EgressGate`
+  (`algen_agent_runtime.security`) whose `check(EgressRequest)` is awaited before every model
+  provider call (`generate`, `stream`, embeddings through `ModelRouter.embedding_provider`), every
+  MCP HTTP or SSE connection and tool call, and every `core.http` and `http_tools` request. The
+  request names the kind, registration, host, model, tenant, user, run and purpose, never content.
+  `EgressDenied` refuses; any other exception refuses too (code `egress.gate_error`). Nothing is
+  sent for a refused call, a refused model candidate falls back to the next one, and each refusal
+  is audited as `egress.denied`. `EgressGuard` wires one gate into a `ModelRouter`,
+  `MCPClientManager`, `http_tool` or `http_api_tool` built by hand; `container.egress` exposes it.
+- `network.mode: offline` (default `online`): loading settings fails while a model provider or MCP
+  HTTP server is not local, `ModelRouter.register_provider` and `MCPClientManager` refuse one with
+  `ConfigurationError`, and any call whose destination is not local is refused at call time
+  (`egress.offline`).
+- `providers.<name>.local` marks a self-hosted provider as local (for example an
+  `openai_compatible` server on the deployment's own hardware); a hosted type needs its own
+  `base_url` to be marked local. MCP `streamable_http` and `sse` servers take `local: true`; one on
+  a loopback address is local without it.
+
+### Changed
+
+- Providers of type `mock` count as local (`is_local`), like `ollama` and `local_transformers`, so
+  `routing_preference: local_first` and `cloud_first` rank them as local.
 
 ## [0.2.0b5] - 2026-11-16
 

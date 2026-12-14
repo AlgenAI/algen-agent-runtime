@@ -19,6 +19,7 @@ import ssl
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Literal
 from urllib.parse import unquote, urlparse
 
 import httpx
@@ -119,6 +120,11 @@ class RemoteTlsSettings(_Strict):
 
 
 class NetworkSettings(_Strict):
+    mode: Literal["online", "offline"] = Field(
+        default="online",
+        description="offline: refuse at start every model provider and MCP HTTP server that is "
+        "not local, and refuse at call time every outbound call whose destination is not local.",
+    )
     egress_proxy: EgressProxySettings | None = None
     remotes: dict[str, RemoteTlsSettings] = Field(
         default_factory=dict,

@@ -230,6 +230,19 @@ model only when the agent's `model_allowlist` allows it on that provider (else i
 text, and can only refuse or narrow what the Runtime's own checks allow. `settle_model_call` must not
 raise. Blocking I/O belongs off the event loop.
 
+## Egress gate
+
+Since 0.2.0b6 (unreleased) a deployment that decides per tenant, user or destination whether a
+call may leave the machine implements `EgressGate` (`algen_agent_runtime.security`): `async def
+check(self, request: EgressRequest) -> None`, raising `EgressDenied` to refuse. Pass it to
+`build_container(egress_gate=...)`. It is awaited before every model provider call (`generate`,
+`stream`, embeddings through `ModelRouter.embedding_provider`), every MCP HTTP or SSE connection
+and tool call, and every `core.http` and `http_tools` request, also for local destinations
+(`request.local`). Any other exception refuses the call too (`egress.gate_error`); each refusal is
+audited as `egress.denied` without content. A custom provider exposing `base_url` gives the gate
+its host. Embed through `router.embedding_provider(name)`, not `router.provider(name).embed`, so the
+gate sees the call. docs/operations.md, "Egress gate and offline mode".
+
 ## MCP OAuth token storage
 
 `MCPTokenStore` keeps MCP OAuth tokens keyed by tenant, user and server; `SecretCipher` encrypts

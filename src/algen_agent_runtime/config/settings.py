@@ -28,7 +28,7 @@ from algen_agent_runtime.config.authentication import (
     TrustedProxyIdentitySettings,
 )
 from algen_agent_runtime.exceptions.errors import ConfigurationError, PolicyDeniedError
-from algen_agent_runtime.mcp.contracts import MCPServerConfig
+from algen_agent_runtime.mcp.contracts import MCPServerConfig, mcp_server_is_local
 from algen_agent_runtime.persistence.naming import check_schema_name
 from algen_agent_runtime.persistence.quotas import StorageQuotaSettings
 from algen_agent_runtime.plugins.signing import PluginSettings
@@ -54,6 +54,10 @@ from algen_agent_runtime.workflows.contracts import WorkflowManifest, WorkflowRe
 
 class StrictSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+#: Provider types that make no call off the deployment's own infrastructure by default.
+LOCAL_PROVIDER_TYPES = frozenset({"ollama", "local_transformers", "mock"})
 
 
 class ProviderSettings(StrictSettings):
@@ -95,16 +99,34 @@ class ProviderSettings(StrictSettings):
     )
     local: bool | None = Field(
         default=None,
-        description="Whether the provider runs on machines you control, for the "
-        "local_first and cloud_first routing preferences. None: true only for the ollama and "
-        "local_transformers types; set true for a local server behind openai_compatible "
-        "(llama.cpp, vLLM, LM Studio).",
+        description="Whether the provider runs on infrastructure you control (a self-hosted "
+        "openai_compatible server, for example). Unset: true for ollama, local_transformers "
+        "and mock, false otherwise. Local providers are the only ones network.mode: offline "
+        "allows, and the egress gate sees local=true for them.",
     )
+
+    @property
+    def is_local(self) -> bool:
+        """Whether the provider counts as local: ``local`` when set, else by its type."""
+        return self.local if self.local is not None else self.type in LOCAL_PROVIDER_TYPES
 
     @model_validator(mode="after")
     def reject_literal_secret(self) -> ProviderSettings:
         if self.api_key and not self.api_key.startswith(("env://", "secret://")):
             raise ValueError("api_key must be a secret reference (env:// or secret://)")
+        return self
+
+    @model_validator(mode="after")
+    def local_needs_own_endpoint(self) -> ProviderSettings:
+        if (
+            self.local
+            and self.base_url is None
+            and self.type not in LOCAL_PROVIDER_TYPES | {"openai_compatible"}
+        ):
+            raise ValueError(
+                f"local: true needs base_url: a {self.type} provider without one calls the "
+                "vendor's hosted API"
+            )
         return self
 
 
@@ -996,6 +1018,33 @@ class AppSettings(StrictSettings):
                     f"http tool {tool.name!r} calls {tool.host!r}, which must be listed in "
                     "security.allowed_http_hosts"
                 ) from exc
+        return self
+
+    @model_validator(mode="after")
+    def validate_offline_network(self) -> AppSettings:
+        if self.network.mode != "offline":
+            return self
+        providers = sorted(
+            f"{name} ({provider.type})"
+            for name, provider in self.providers.items()
+            if not provider.is_local
+        )
+        servers = sorted(
+            server.name for server in self.mcp_servers if not mcp_server_is_local(server)
+        )
+        problems = []
+        if providers:
+            problems.append(f"model providers that are not local: {', '.join(providers)}")
+        if servers:
+            problems.append(f"MCP HTTP servers that are not local: {', '.join(servers)}")
+        if problems:
+            raise ValueError(
+                "network.mode is offline, which refuses "
+                + "; ".join(problems)
+                + ". Use local providers (ollama, local_transformers, or local: true on a "
+                "self-hosted one) and MCP servers on loopback or marked local: true, or set "
+                "network.mode: online"
+            )
         return self
 
     @model_validator(mode="after")

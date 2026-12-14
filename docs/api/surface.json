@@ -312,6 +312,7 @@
   "network.egress_proxy.resolve_targets": "boolean",
   "network.egress_proxy.url": "string",
   "network.egress_proxy.username": "string | null",
+  "network.mode": "enum[\"online\", \"offline\"]",
   "network.remotes": "object",
   "plugins": "object",
   "plugins.require_signed": "boolean",
@@ -486,6 +487,9 @@
   ],
   "ConflictError": [
    "AlgenAgentRuntimeError"
+  ],
+  "EgressDenied": [
+   "PolicyDeniedError"
   ],
   "EventStreamOverflowError": [
    "AlgenAgentRuntimeError"
@@ -986,6 +990,7 @@
   "conversation.message.accepted",
   "conversation.updated",
   "credentials.required",
+  "egress.denied",
   "mcp.auth_required",
   "mcp.oauth.connect",
   "mcp.oauth.revoke",
@@ -2322,7 +2327,7 @@
     }
    },
    "MCPClientManager": {
-    "class": "(servers: 'Sequence[MCPServerConfigBase]' = (), *, environment: 'Mapping[str, str] | None' = None, security: 'SecuritySettings | None' = None, dns_resolver: 'DNSResolver | None' = None, session_factory: 'Any | None' = None, http_client_factory: 'Any | None' = None, oauth: 'MCPOAuthManager | None' = None, max_oauth_connections: 'int' = 256, outbound: 'OutboundNetwork | None' = None) -> 'None'",
+    "class": "(servers: 'Sequence[MCPServerConfigBase]' = (), *, environment: 'Mapping[str, str] | None' = None, security: 'SecuritySettings | None' = None, dns_resolver: 'DNSResolver | None' = None, session_factory: 'Any | None' = None, http_client_factory: 'Any | None' = None, oauth: 'MCPOAuthManager | None' = None, max_oauth_connections: 'int' = 256, outbound: 'OutboundNetwork | None' = None, egress: 'EgressGuard | None' = None) -> 'None'",
     "methods": {
      "aclose": "(self) -> 'None'",
      "add_server": "(self, config: 'MCPServerConfigBase') -> 'None'",
@@ -2417,6 +2422,7 @@
      "auth": "OAuthClientAuth | None",
      "auth_token_ref": "str | None",
      "headers": "dict[str, str]",
+     "local": "bool",
      "max_result_bytes": "int",
      "name": "str",
      "prefix": "str | None",
@@ -2453,6 +2459,7 @@
      "auth": "OAuthClientAuth | None",
      "auth_token_ref": "str | None",
      "headers": "dict[str, str]",
+     "local": "bool",
      "max_result_bytes": "int",
      "name": "str",
      "prefix": "str | None",
@@ -2734,6 +2741,30 @@
    "DecryptionError": {
     "class": "(…)"
    },
+   "EGRESS_AUDIT_ACTION": {
+    "value": "str"
+   },
+   "EGRESS_AUDIT_TENANT": {
+    "value": "str"
+   },
+   "EgressDenied": {
+    "class": "(message: 'str' = 'outbound call refused', *, code: 'str' = 'egress.denied')"
+   },
+   "EgressGate": {
+    "protocol": {
+     "check": "(self, request: 'EgressRequest') -> 'None'"
+    }
+   },
+   "EgressGuard": {
+    "class": "(gate: 'EgressGate | None' = None, *, offline: 'bool' = False, audit: 'AuditLog | None' = None) -> 'None'",
+    "methods": {
+     "attach_audit": "(self, audit: 'AuditLog') -> 'None'",
+     "check": "(self, request: 'EgressRequest') -> 'None'"
+    }
+   },
+   "EgressRequest": {
+    "class": "(*, kind: 'EgressKind', registration_id: 'str', operation: 'str', host: 'str | None' = None, local: 'bool' = False, model: 'str | None' = None, tenant_id: 'str | None' = None, user_id: 'str | None' = None, run_id: 'str | None' = None, purpose: 'str | None' = None, tool: 'str | None' = None) -> None"
+   },
    "PII_ENTITIES": {
     "value": "tuple"
    },
@@ -2757,6 +2788,9 @@
    },
    "hidden_value_marker": {
     "function": "(value: 'Any') -> 'str'"
+   },
+   "is_loopback_host": {
+    "function": "(host: 'str | None') -> 'bool'"
    },
    "is_sensitive_key": {
     "function": "(key: 'Any') -> 'bool'"
@@ -3666,6 +3700,9 @@
   },
   "algen_agent_runtime.retrieval.memory.Reranker": {
    "rerank": "(self, query: 'str', documents: 'Sequence[RetrievedDocument]') -> 'Sequence[RetrievedDocument]'"
+  },
+  "algen_agent_runtime.security.egress.EgressGate": {
+   "check": "(self, request: 'EgressRequest') -> 'None'"
   },
   "algen_agent_runtime.security.encryption.SecretCipher": {
    "decrypt": "(self, ciphertext: 'str', associated_data: 'bytes') -> 'bytes'",

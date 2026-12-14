@@ -35,12 +35,14 @@ def _compatible(**extra: Any) -> dict[str, Any]:
     }
 
 
-def test_type_defaults_are_unchanged_without_the_field() -> None:
+def test_type_defaults_without_the_field() -> None:
+    # mock makes no network call, so it is local (network.mode: offline allows it); hosted
+    # types stay cloud.
     assert _locality(
         compatible=_compatible(),
         ollama={"type": "ollama", "default_model": "llama3"},
         mock={"type": "mock", "default_model": "m"},
-    ) == {"compatible": False, "ollama": True, "mock": False}
+    ) == {"compatible": False, "ollama": True, "mock": True}
 
 
 def test_an_explicit_value_overrides_the_type_default() -> None:

@@ -3005,6 +3005,85 @@ environment)` from `algen_agent_runtime.security.outbound`, then
 `create_safe_http_client(..., outbound=...)` (checked) or `create_outbound_http_client(outbound)`
 (operator-configured endpoints). A built container exposes it as `container.outbound`.
 
+### Egress gate and offline mode
+
+Since 0.2.0b6 (unreleased) a host can decide, call by call, whether the Runtime may reach a model
+provider, an MCP HTTP server or an HTTP endpoint. Pass an `EgressGate` to
+`build_container(egress_gate=...)`; the Runtime awaits its `check(request)` before:
+
+- every model provider call the router dispatches (`generate`, `stream`, and the `embed` calls of
+  retrieval and learned memory, which go through `ModelRouter.embedding_provider`);
+- every connection to an MCP `streamable_http` or `sse` server and every tool call on one (stdio
+  servers run locally and are not asked about);
+- every `core.http` request and every request (each page) of a declared `http_tools` tool, before
+  its host is resolved.
+
+```python
+from algen_agent_runtime.security import EgressDenied, EgressRequest
+
+
+class TenantEgressGate:
+    async def check(self, request: EgressRequest) -> None:
+        if not request.local and request.tenant_id in tenants_without_cloud:
+            raise EgressDenied("cloud calls are off for this tenant")
+
+
+container = build_container(settings, egress_gate=TenantEgressGate())
+```
+
+- **What the gate sees.** `EgressRequest` has `kind` (`model`, `mcp`, `http`), `registration_id`
+  (the provider's `providers` key, the MCP server's name or the HTTP tool's name), `operation`
+  (`generate`, `stream`, `embed`, `connect`, `call_tool`, `request`), `host`, `local`, `model`,
+  `tenant_id`, `user_id`, `run_id`, `purpose` and `tool`. Never the prompt, the arguments, the
+  URL's path or query, or any other content.
+- **Fails closed.** `EgressDenied` refuses the call. Any other exception refuses it too, as
+  `EgressDenied` with code `egress.gate_error` (the gate's own error text is not passed on).
+  Nothing is sent for a refused call.
+- **Fallback.** A refused model candidate is skipped like one that does not fit, so a profile with
+  a local fallback answers from it; when every candidate is refused, the router raises the
+  `EgressDenied` and the run fails.
+- **Audit.** Each refusal is audited as `egress.denied` (outcome `denied`), under the run's tenant
+  (or `_egress` for calls made outside one, such as MCP discovery at start), with the request's
+  fields and `reason` (the code: `egress.denied`, `egress.gate_error`, `egress.offline`) as
+  metadata.
+- **Local destinations are asked about too**, with `local=True`: a provider of type `ollama`,
+  `local_transformers` or `mock`, or one with `providers.<name>.local: true` (a self-hosted
+  `openai_compatible` server, say; a hosted type needs its own `base_url` to be marked local); an
+  MCP HTTP server on a loopback address or with `local: true`; an HTTP request to a loopback host.
+- **Not covered.** `router.provider(name)` returns the adapter itself, whose calls the gate does
+  not see. MCP OAuth token requests, OIDC discovery and JWKS, workflow notifications,
+  `HTTPModelService` and `remote_tool` are not asked about; route them through
+  `network.egress_proxy` with its own policy.
+- A host that builds the parts itself passes one `EgressGuard(gate, offline=..., audit=...)` to
+  `ModelRouter(egress=...)`, `MCPClientManager(egress=...)`, `http_tool(egress=...)` and
+  `http_api_tool(egress=...)`. A built container exposes it as `container.egress`.
+
+`network.mode: offline` (default `online`) turns every cloud call off:
+
+```yaml
+network:
+  mode: offline
+providers:
+  local:
+    type: ollama
+    default_model: llama3.1
+  on_prem:
+    type: openai_compatible
+    base_url: http://gpu-01.internal:8000/v1
+    default_model: qwen2.5
+    local: true
+mcp_servers:
+  - name: tickets
+    transport: streamable_http
+    url: https://tickets.internal/mcp
+    local: true
+```
+
+Loading the settings fails, naming each one, while a provider or MCP HTTP server is not local; a
+plugin or host that registers one later gets `ConfigurationError`. At call time any request whose
+destination is not local is refused with code `egress.offline` and audited, with or without a
+gate; this also refuses `core.http` and `http_tools` requests to hosts other than loopback.
+
 ### Remote service identity: mTLS, private CAs and pinning
 
 `network.remotes` sets TLS per remote host (or `*.domain` for its subdomains) for every client

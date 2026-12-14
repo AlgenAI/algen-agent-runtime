@@ -179,6 +179,7 @@ from algen_agent_runtime.retrieval.vector_stores import (
 )
 from algen_agent_runtime.runtime.attachments import AttachmentLimits
 from algen_agent_runtime.runtime.runtime import AgentRuntime, RecoveryCredentialsProvider
+from algen_agent_runtime.security.egress import EgressGate, EgressGuard
 from algen_agent_runtime.security.network import (
     OutboundNetwork,
     create_outbound_http_client,
@@ -246,6 +247,9 @@ class Container:
     """Store checked by verified API authentication when ``api.token_revocation`` is enabled;
     revoke through it from Python or through ``/v1/auth/revocations``."""
     oidc_transport: httpx.AsyncBaseTransport | None = None
+    egress: EgressGuard | None = None
+    """The egress gate every model, MCP HTTP and HTTP tool call is asked about
+    (``build_container(egress_gate=...)``) and ``network.mode``."""
     outbound: OutboundNetwork | None = None
     """The deployment's egress proxy and remote TLS identities (``network`` settings), for
     outbound clients built outside the container, such as OIDC and workflow notifications."""
@@ -495,8 +499,6 @@ SUPPORTED_PROVIDER_TYPES: frozenset[str] = frozenset(
         "mock",
     }
 )
-#: Provider types the router treats as local unless ``providers.<name>.local`` says otherwise.
-_LOCAL_PROVIDER_TYPES: frozenset[str] = frozenset({"ollama", "local_transformers"})
 
 
 def base_tools(
@@ -505,6 +507,7 @@ def base_tools(
     secrets: SecretResolver,
     http_client: httpx.AsyncClient | None = None,
     outbound: OutboundNetwork | None = None,
+    egress: EgressGuard | None = None,
 ) -> tuple[Tool, ...]:
     """The tools every container registers before plugins: core tools and manifest http_tools."""
     return (
@@ -514,6 +517,7 @@ def base_tools(
             allow_any_public_host=settings.security.allow_any_public_host,
             client=http_client,
             outbound=outbound,
+            egress=egress,
         ),
         subprocess_tool(
             enabled=settings.security.allow_subprocess_tools, sandbox=settings.security.sandbox
@@ -525,6 +529,7 @@ def base_tools(
                 allow_private_networks=settings.security.allow_private_networks,
                 secrets=secrets,
                 outbound=outbound,
+                egress=egress,
             )
             for declared in settings.http_tools
         ),
@@ -574,6 +579,7 @@ def build_container(
     usage_meter_margin: float = 1.0,
     recovery_credentials: RecoveryCredentialsProvider | None = None,
     call_governor: CallGovernor | None = None,
+    egress_gate: EgressGate | None = None,
 ) -> Container:
     """Build an isolated runtime container.
 
@@ -597,6 +603,11 @@ def build_container(
     service asked before every run drive, model call and tool call. With
     ``telemetry.traccia.governance_enabled`` the container builds Traccia's; passing another one
     as well is a ``ConfigurationError``.
+
+    ``egress_gate`` is asked before every model provider call, MCP HTTP or SSE call and HTTP
+    tool request (``algen_agent_runtime.security.egress``). It refuses with ``EgressDenied``; any
+    other exception refuses too. Each refusal is audited as ``egress.denied``. With
+    ``network.mode: offline`` every destination that is not local is refused, gate or not.
     """
     environment = environment or {}
     secret_provider = _ScopedEnvironmentSecretProvider(environment)
@@ -620,6 +631,9 @@ def build_container(
         agents.register(definition)
     tools = ToolRegistry()
     outbound = build_outbound_network(settings.network, environment)
+    # Built first so the HTTP tools, the router and the MCP client share it; the audit log is
+    # attached once it exists.
+    egress = EgressGuard(egress_gate, offline=settings.network.mode == "offline")
     http_client = create_safe_http_client(
         allowed_hosts=settings.security.allowed_http_hosts,
         allow_private_networks=settings.security.allow_private_networks,
@@ -627,7 +641,11 @@ def build_container(
         outbound=outbound,
     )
     for tool in base_tools(
-        settings, secrets=secret_provider.get, http_client=http_client, outbound=outbound
+        settings,
+        secrets=secret_provider.get,
+        http_client=http_client,
+        outbound=outbound,
+        egress=egress,
     ):
         tools.register(tool)
     frameworks = FrameworkAdapterRegistry()
@@ -794,6 +812,7 @@ def build_container(
     audits: AuditLog = (
         PostgresAuditLog(database) if storage.audit_store == "postgres" else InMemoryAuditLog()
     )
+    egress.attach_audit(audits)
     policies = CompositePolicyEngine(
         guardrail_scope=observability.guardrail_scope,
         error_handling=settings.policies.error_handling(),
@@ -820,6 +839,7 @@ def build_container(
         usage_meter=usage_meter,
         reserve_input_margin=usage_meter_margin,
         governor=call_governor,
+        egress=egress,
     )
     provider_clients: list[httpx.AsyncClient] = []
     for name, provider_config in settings.providers.items():
@@ -951,13 +971,7 @@ def build_container(
             provider_config.requests_per_minute,
             provider_config.cost_per_1k_input,
             provider_config.cost_per_1k_output,
-            # An explicit ``local`` wins, so a local server behind openai_compatible can be
-            # ranked by local_first; unset keeps the type's default.
-            is_local=(
-                provider_config.local
-                if provider_config.local is not None
-                else provider_config.type in _LOCAL_PROVIDER_TYPES
-            ),
+            is_local=provider_config.is_local,
             registration_id=name,  # WP-01: YAML key is the stable routing identity
             capability_override=capability_override,  # WP-02: None → adapter discovery
             # Enforced when set explicitly (0.2.0b5); the field's default sets no cap, as before.
@@ -972,7 +986,7 @@ def build_container(
         retriever: VectorStore
         embedder = (
             ModelProviderEmbedder(
-                router.provider(retrieval_config.embedding_provider),
+                router.embedding_provider(retrieval_config.embedding_provider),
                 retrieval_config.embedding_model,
             )
             if retrieval_config.embedding_provider
@@ -1109,6 +1123,7 @@ def build_container(
                 outbound=outbound,
             ),
             outbound=outbound,
+            egress=egress,
         )
     # Per process: the last container built sizes the pool every synchronous tool runs in.
     configure_tool_threads(
@@ -1314,6 +1329,7 @@ def build_container(
         rate_limiter=rate_limiter,
         resources=tuple(lifecycle_resources),
         mcp=mcp_manager,
+        egress=egress,
         outbound=outbound,
         token_revocations=_token_revocation_store(settings, database),
         recover_incomplete_runs=settings.runtime.recover_incomplete_runs,
