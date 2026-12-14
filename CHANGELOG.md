@@ -158,6 +158,14 @@ host code are listed in the `algen-runtime-host` skill
   `AesGcmCipher`, `DecryptionError`, `SecretCipher` and `generate_key`;
   `AesGcmCipher.needs_rotation(sealed)` says whether a value was sealed with an older key. (#156)
 
+### Added
+
+- `local` on a provider entry marks it as local (`true`) or cloud (`false`) for the
+  `local_first` and `cloud_first` routing preferences. Only `ollama` and `local_transformers`
+  counted as local, so a local server behind `openai_compatible` (llama.cpp, vLLM, LM Studio) was
+  ranked as a cloud provider. Unset keeps each type's default. See
+  [providers](docs/providers.md#local-and-cloud-providers).
+
 ## [0.2.0b5] - 2026-11-16
 
 The last beta before 0.2.0: the remaining GA readiness evidence and the fixes it found. Provider

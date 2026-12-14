@@ -495,6 +495,8 @@ SUPPORTED_PROVIDER_TYPES: frozenset[str] = frozenset(
         "mock",
     }
 )
+#: Provider types the router treats as local unless ``providers.<name>.local`` says otherwise.
+_LOCAL_PROVIDER_TYPES: frozenset[str] = frozenset({"ollama", "local_transformers"})
 
 
 def base_tools(
@@ -949,7 +951,13 @@ def build_container(
             provider_config.requests_per_minute,
             provider_config.cost_per_1k_input,
             provider_config.cost_per_1k_output,
-            is_local=provider_config.type in {"ollama", "local_transformers"},
+            # An explicit ``local`` wins, so a local server behind openai_compatible can be
+            # ranked by local_first; unset keeps the type's default.
+            is_local=(
+                provider_config.local
+                if provider_config.local is not None
+                else provider_config.type in _LOCAL_PROVIDER_TYPES
+            ),
             registration_id=name,  # WP-01: YAML key is the stable routing identity
             capability_override=capability_override,  # WP-02: None → adapter discovery
             # Enforced when set explicitly (0.2.0b5); the field's default sets no cap, as before.

@@ -93,6 +93,13 @@ class ProviderSettings(StrictSettings):
         description="Azure OpenAI: the deployment embed() uses when no model is given "
         "(retrieval and memory without an embedding_model). Unset: embed() needs a model.",
     )
+    local: bool | None = Field(
+        default=None,
+        description="Whether the provider runs on machines you control, for the "
+        "local_first and cloud_first routing preferences. None: true only for the ollama and "
+        "local_transformers types; set true for a local server behind openai_compatible "
+        "(llama.cpp, vLLM, LM Studio).",
+    )
 
     @model_validator(mode="after")
     def reject_literal_secret(self) -> ProviderSettings:
