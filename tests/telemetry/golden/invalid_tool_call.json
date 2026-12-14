@@ -14,6 +14,10 @@
         "timestamp"
       ],
       "metadata": {
+        "attempt": "int",
+        "cache_hit": "bool",
+        "model": "str",
+        "provider": "str",
         "step_id": "str",
         "usage": {
           "cache_write_tokens": "int",
@@ -24,6 +28,31 @@
         }
       },
       "outcome": "completed"
+    },
+    {
+      "action": "model.call",
+      "keys": [
+        "action",
+        "actor_id",
+        "id",
+        "metadata",
+        "outcome",
+        "resource_id",
+        "schema_version",
+        "tenant_id",
+        "timestamp"
+      ],
+      "metadata": {
+        "attempt": "int",
+        "error_kind": "str",
+        "error_type": "str",
+        "max_attempts": "int",
+        "model": "str",
+        "provider": "str",
+        "step_id": "str",
+        "usage": "null"
+      },
+      "outcome": "retried"
     },
     {
       "action": "model.tool_call_invalid",

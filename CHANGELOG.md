@@ -158,6 +158,15 @@ host code are listed in the `algen-runtime-host` skill
   `AesGcmCipher`, `DecryptionError`, `SecretCipher` and `generate_key`;
   `AesGcmCipher.needs_rotation(sealed)` says whether a value was sealed with an older key. (#156)
 
+### Added
+
+- Every model call attempt is audited as `model.call`: a failed attempt as `retried` (the run
+  retries it) or `failed` (the call ends), with `step_id`, `attempt`, `max_attempts`, `provider`,
+  `model`, `error_kind`, `error_type` and the usage of a rejected response, never the error text.
+  Before, only a completed call was audited, so failed and retried attempts left no audit record.
+  `completed` records keep `step_id` and `usage` and add `attempt`, `provider`, `model` and
+  `cache_hit`. See [operations](docs/operations.md#model-call-audit-records).
+
 ## [0.2.0b5] - 2026-11-16
 
 The last beta before 0.2.0: the remaining GA readiness evidence and the fixes it found. Provider
