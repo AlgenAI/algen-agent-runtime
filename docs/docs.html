@@ -3189,6 +3189,22 @@ mcp.auth_required → {"code": "mcp_not_connected", "server": "linear", "token_s
           <li><strong>Checked first.</strong> Each target passes the allowlist and private-network checks before the proxy is contacted, and the proxied pool connects only to the proxy. Proxy credentials are <code>env://</code> references and never appear in URLs, logs or errors.</li>
           <li><strong>Limit.</strong> The proxy makes the final connection and resolves the name again, so DNS pinning protects only up to it: give the proxy its own egress policy. <code>resolve_targets: false</code> checks only the allowlist and IP literals, for a Runtime that cannot resolve external names.</li>
         </ul>
+        <div data-version-min="0.2.0b6">
+        <h3 id="egress-gate">Egress gate and offline mode<a class="anchor" href="#egress-gate" aria-label="Link to this section">#</a></h3>
+        <div class="term"><div class="term-head"><span class="terminal-title">agent.yaml · network.mode</span></div><pre><code>network:
+  mode: offline                 # default online
+providers:
+  on_prem:
+    type: openai_compatible
+    base_url: http://gpu-01.internal:8000/v1
+    default_model: qwen2.5
+    local: true                 # ollama, local_transformers and mock are local already</code></pre></div>
+        <ul>
+          <li><strong>Gate.</strong> <code>build_container(egress_gate=...)</code> takes an <code>EgressGate</code> (<code>algen_agent_runtime.security</code>) whose <code>check(EgressRequest)</code> is awaited before every model provider call (<code>generate</code>, <code>stream</code>, embeddings), every MCP HTTP or SSE connection and tool call, and every <code>core.http</code> and <code>http_tools</code> request. The request carries kind, registration, host, <code>local</code>, model, tenant, user, run and purpose, never content.</li>
+          <li><strong>Fails closed.</strong> <code>EgressDenied</code> refuses; any other exception refuses too (<code>egress.gate_error</code>). Nothing is sent for a refused call; a refused model candidate falls back to the next one. Each refusal is audited as <code>egress.denied</code>.</li>
+          <li><strong>Offline.</strong> <code>network.mode: offline</code> refuses at start every model provider, MCP HTTP server and notification webhook that is not local (loopback, or <code>local: true</code>) and every domain plugin not listed in <code>network.offline_plugins</code> (the Runtime cannot see a plugin's own connections), and at call time every model, MCP and HTTP tool request whose destination is not local (<code>egress.offline</code>). Host-added tools, <code>remote_tool</code>, MCP OAuth and OIDC requests are not checked: keep a network-level egress policy too.</li>
+        </ul>
+        </div>
         <h3 id="remote-tls">mTLS, private CAs and pinning<a class="anchor" href="#remote-tls" aria-label="Link to this section">#</a></h3>
         <div class="term"><div class="term-head"><span class="terminal-title">agent.yaml · network.remotes</span></div><pre><code>network:
   remotes:

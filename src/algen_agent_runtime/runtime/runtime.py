@@ -531,7 +531,12 @@ class AgentRuntime:
         self.artifacts = artifacts
         self.attachment_limits = attachment_limits or run_attachments.AttachmentLimits()
         self.learned_memory = (
-            LearnedMemoryService(learned_memory_store, self._memory_context, self.router.provider)
+            LearnedMemoryService(
+                learned_memory_store,
+                self._memory_context,
+                # Embeddings ask the egress gate first (a router without it: the adapter itself).
+                getattr(self.router, "embedding_provider", self.router.provider),
+            )
             if learned_memory_store is not None
             else None
         )

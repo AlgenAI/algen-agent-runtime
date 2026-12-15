@@ -7,12 +7,15 @@ from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 from algen_agent_runtime.cache import CacheContext, CacheService
 from algen_agent_runtime.context.budget import estimate_request_tokens, prepare_model_request
 from algen_agent_runtime.exceptions.errors import (
     BudgetExceededError,
     CapabilityError,
+    ConfigurationError,
+    EgressDenied,
     GovernanceDeniedError,
     InvalidToolCallError,
     MeterRefusedError,
@@ -28,6 +31,7 @@ from algen_agent_runtime.models.metering import (
 )
 from algen_agent_runtime.observability.metrics import instrument as metric_instrument
 from algen_agent_runtime.observability.safe_logging import runtime_logger
+from algen_agent_runtime.security.egress import EgressGuard, EgressRequest
 from algen_agent_runtime.types.contracts import (
     ErrorKind,
     ModelCapabilities,
@@ -119,6 +123,34 @@ async def _close_stream(events: AsyncIterator[ModelStreamEvent] | None) -> None:
         await close()
 
 
+def _provider_host(provider: ModelProvider) -> str | None:
+    """The host a provider calls, when it says (``base_url``); None for one that does not."""
+    base_url = getattr(provider, "base_url", None)
+    if not isinstance(base_url, str) or not base_url:
+        return None
+    try:
+        return urlparse(base_url).hostname
+    except ValueError:
+        return None
+
+
+class _GatedEmbeddings:
+    """A provider's ``embed``, asked of the router's egress gate first (``embedding_provider``)."""
+
+    def __init__(self, router: ModelRouter, registration_id: str, provider: ModelProvider) -> None:
+        self._router = router
+        self._registration_id = registration_id
+        self._provider = provider
+
+    @property
+    def provider_id(self) -> str:
+        return self._provider.provider_id
+
+    async def embed(self, texts: Sequence[str], model: str | None = None) -> list[list[float]]:
+        await self._router.check_egress(self._registration_id, model, "embed")
+        return await self._provider.embed(texts, model)
+
+
 def _rejects_request(exc: ProviderError) -> bool:
     """Whether ``exc`` rejects the request itself, so another provider would fail the same way."""
     return exc.error_kind == ErrorKind.INVALID_REQUEST and (
@@ -136,6 +168,7 @@ class ModelRouter:
         reserve_input_margin: float = 1.0,
         *,
         governor: CallGovernor | None = None,
+        egress: EgressGuard | None = None,
     ) -> None:
         """``reserve_input_margin`` scales the estimated input tokens the ``usage_meter``
         reserves (``estimate_request_tokens`` assumes four characters a token, and code, JSON
@@ -146,6 +179,11 @@ class ModelRouter:
         call (``check_model_call``) and told when it ends (``settle_model_call``). A candidate it
         refuses is skipped and the next one asked; when it refuses every candidate, its
         ``GovernanceDeniedError`` is raised.
+
+        ``egress`` asks the deployment's egress gate before every provider call (``generate``,
+        ``stream`` and ``embedding_provider``'s ``embed``); a refused candidate is skipped like
+        one that does not fit, and when every candidate is refused its ``EgressDenied`` is
+        raised. With ``egress.offline`` a provider that is not local cannot be registered.
         """
         if not math.isfinite(reserve_input_margin) or reserve_input_margin < 1.0:
             raise ValueError(
@@ -171,6 +209,9 @@ class ModelRouter:
         self._usage_meter = usage_meter
         self._reserve_input_margin = reserve_input_margin
         self._governor = governor
+        self._egress = egress
+        # The host each registration calls, for the egress gate (None when it does not say).
+        self._hosts: dict[str, str | None] = {}
         if usage_meter is not None:
             require_call_parameter(usage_meter)
         # Whether the meter's settle takes ``estimated``, asked once (see _settle_estimate).
@@ -353,6 +394,12 @@ class ModelRouter:
                 f"provider {rid!r} is already registered; use a unique registration_id "
                 "for multiple instances of the same adapter type"
             )
+        if self._egress is not None and self._egress.offline and not is_local:
+            raise ConfigurationError(
+                f"network.mode is offline: model provider {rid!r} is not local; use a local "
+                "provider (ollama, local_transformers, or one marked local: true) or set "
+                "network.mode: online"
+            )
         self._providers[rid] = provider
         self._health[rid] = ProviderHealth()
         self._limits[rid] = SlidingWindowRateLimiter(requests_per_minute)
@@ -362,6 +409,7 @@ class ModelRouter:
             self._slots[rid] = asyncio.Semaphore(max_concurrency)
         self._costs[rid] = (cost_per_1k_input, cost_per_1k_output)
         self._local[rid] = is_local
+        self._hosts[rid] = _provider_host(provider)
         self._registration_ids[rid] = provider.provider_id
         if capability_override is not None:
             self._capability_overrides[rid] = capability_override
@@ -374,6 +422,38 @@ class ModelRouter:
             return self._providers[provider_id]
         except KeyError as exc:
             raise CapabilityError(f"provider {provider_id!r} is not registered") from exc
+
+    def embedding_provider(self, provider_id: str) -> _GatedEmbeddings:
+        """The registered provider ``provider_id`` for embeddings: its ``embed`` asks the
+        egress gate first. Learned memory and retrieval embed through it; ``provider`` returns
+        the adapter itself, whose calls the gate does not see."""
+        return _GatedEmbeddings(self, provider_id, self.provider(provider_id))
+
+    async def check_egress(
+        self,
+        registration_id: str,
+        model: str | None,
+        operation: str,
+        meter_call: MeterCall | None = None,
+    ) -> None:
+        """Ask the egress gate whether ``registration_id`` may be called; raise ``EgressDenied``
+        when it may not. Without a gate every call is allowed."""
+        if self._egress is None:
+            return
+        await self._egress.check(
+            EgressRequest(
+                kind="model",
+                registration_id=registration_id,
+                operation=operation,
+                host=self._hosts.get(registration_id),
+                local=self._local.get(registration_id, False),
+                model=model or None,
+                tenant_id=meter_call.tenant_id if meter_call is not None else None,
+                user_id=meter_call.user_id if meter_call is not None else None,
+                run_id=meter_call.run_id if meter_call is not None else None,
+                purpose=meter_call.purpose if meter_call is not None else None,
+            )
+        )
 
     def _registration_id_for(self, provider: ModelProvider) -> str:
         """Return the registration key for a provider that has already been registered."""
@@ -468,7 +548,7 @@ class ModelRouter:
             raise CapabilityError("no healthy allowed model satisfies required capabilities")
         errors: list[str] = []
         failures: list[ProviderError] = []
-        denials: list[GovernanceDeniedError] = []
+        denials: list[GovernanceDeniedError | EgressDenied] = []
         for provider, profile in candidates:
             # profile.provider is the registration_id.
             rid = profile.provider or self._registration_id_for(provider)
@@ -487,6 +567,15 @@ class ModelRouter:
                 denials.append(exc)
                 continue
             granted_model = candidate_request.model or profile.model or ""
+            try:
+                # Asked about the model governance granted, which is the one dispatched.
+                await self.check_egress(rid, granted_model or None, "generate", meter_call)
+            except EgressDenied as exc:
+                # Nothing was sent: release governance's grant, then try the next candidate.
+                await self._settle_governed(grant, granted_model, None)
+                errors.append(f"{rid}: egress refused ({exc.code})")
+                denials.append(exc)
+                continue
             await self._limits[rid].acquire()
             # A refusal is not a ProviderError: it skips the fallbacks below and leaves health
             # untouched.
@@ -606,7 +695,7 @@ class ModelRouter:
             raise CapabilityError("no healthy allowed streaming model is available")
         errors: list[str] = []
         failures: list[ProviderError] = []
-        denials: list[GovernanceDeniedError] = []
+        denials: list[GovernanceDeniedError | EgressDenied] = []
         fitted = False
         for provider, profile in candidates:
             try:
@@ -630,6 +719,15 @@ class ModelRouter:
                 denials.append(exc)
                 continue
             granted_model = candidate_request.model or profile.model or ""
+            try:
+                # Asked about the model governance granted, which is the one dispatched.
+                await self.check_egress(rid, granted_model or None, "stream", meter_call)
+            except EgressDenied as exc:
+                # Nothing was sent: release governance's grant, then try the next candidate.
+                await self._settle_governed(grant, granted_model, None)
+                errors.append(f"{rid}: egress refused ({exc.code})")
+                denials.append(exc)
+                continue
             await self._limits[rid].acquire()
             try:
                 ticket = await self._reserve(

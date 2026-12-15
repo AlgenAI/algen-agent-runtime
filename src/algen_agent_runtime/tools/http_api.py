@@ -22,6 +22,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from algen_agent_runtime.exceptions.errors import ToolExecutionError, ToolNotAttemptedError
+from algen_agent_runtime.security.egress import EgressGuard, http_egress_request
 from algen_agent_runtime.security.network import (
     OutboundNetwork,
     create_safe_http_client,
@@ -210,8 +211,10 @@ def http_api_tool(
     secrets: SecretResolver,
     client: httpx.AsyncClient | None = None,
     outbound: OutboundNetwork | None = None,
+    egress: EgressGuard | None = None,
 ) -> Tool:
-    """The agent tool for one declared HTTP operation."""
+    """The agent tool for one declared HTTP operation; ``egress`` is asked about each request
+    (each page) before its host is resolved."""
     http_client = client or create_safe_http_client(
         allowed_hosts=allowed_hosts,
         allow_private_networks=allow_private_networks,
@@ -261,6 +264,16 @@ def http_api_tool(
                 # one, and never downgraded to http. Stop and return what was collected.
                 stopped = "the next page is on another origin; pagination stopped there"
                 break
+            if egress is not None:
+                await egress.check(
+                    http_egress_request(
+                        config.name,
+                        next_url,
+                        tenant_id=context.tenant_id,
+                        user_id=context.user_id,
+                        run_id=context.run_id,
+                    )
+                )
             await validate_outbound_url(next_url, allowed_hosts, allow_private_networks)
             async with http_client.stream(
                 config.method,

@@ -361,6 +361,11 @@ class OpenAICompatibleProvider:
     def provider_id(self) -> str:
         return self._provider_id
 
+    @property
+    def base_url(self) -> str:
+        """The API's base URL; the router names its host to the egress gate."""
+        return self._base_url
+
     async def capabilities(self, model: str) -> ModelCapabilities:
         return self._capabilities
 

@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 
 from pydantic import Field, model_validator
 
+from algen_agent_runtime.security.egress import is_loopback_host
 from algen_agent_runtime.security.sandbox import SubprocessSandbox
 from algen_agent_runtime.tools.contracts import Idempotency, SideEffect
 from algen_agent_runtime.types.contracts import StrictModel
@@ -330,6 +331,12 @@ class MCPSseServerConfig(MCPServerConfigBase):
         description="OAuth for servers that accept only OAuth tokens (type: oauth). Leave unset "
         "to keep auth_token_ref or secret_headers.",
     )
+    local: bool = Field(
+        default=False,
+        description="The server runs on infrastructure you control. A server on a loopback "
+        "address is local without it. Only local servers are allowed with network.mode: "
+        "offline, and the egress gate sees local=true for them.",
+    )
 
     @model_validator(mode="after")
     def validate_secrets_and_headers(self) -> MCPSseServerConfig:
@@ -355,6 +362,12 @@ class MCPStreamableHttpServerConfig(MCPServerConfigBase):
         description="OAuth for servers that accept only OAuth tokens (type: oauth). Leave unset "
         "to keep auth_token_ref or secret_headers.",
     )
+    local: bool = Field(
+        default=False,
+        description="The server runs on infrastructure you control. A server on a loopback "
+        "address is local without it. Only local servers are allowed with network.mode: "
+        "offline, and the egress gate sees local=true for them.",
+    )
 
     @model_validator(mode="after")
     def validate_secrets_and_headers(self) -> MCPStreamableHttpServerConfig:
@@ -370,6 +383,19 @@ MCPServerConfig = Annotated[
     MCPStdioServerConfig | MCPSseServerConfig | MCPStreamableHttpServerConfig,
     Field(discriminator="transport"),
 ]
+
+
+def mcp_server_is_local(config: MCPServerConfigBase) -> bool:
+    """Whether an MCP server is local: a stdio server, or an HTTP or SSE server marked
+    ``local: true`` or whose URL names a loopback host."""
+    if not isinstance(config, (MCPSseServerConfig, MCPStreamableHttpServerConfig)):
+        return True
+    if config.local:
+        return True
+    try:
+        return is_loopback_host(urlparse(config.url).hostname)
+    except ValueError:
+        return False
 
 
 def oauth_config(config: MCPServerConfigBase) -> OAuthClientAuth | None:

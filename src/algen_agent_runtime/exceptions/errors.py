@@ -95,6 +95,26 @@ class ApprovalMismatchError(PolicyDeniedError):
         self.code = code
 
 
+class EgressDenied(PolicyDeniedError):
+    """An outbound call (a model call, an MCP HTTP call or an HTTP tool request) was refused
+    before anything was sent.
+
+    An ``EgressGate`` raises it to refuse a call; the Runtime raises it when the gate failed
+    (any other exception from it refuses the call too) or when ``network.mode`` is ``offline``
+    and the call is not local. ``code`` says why:
+
+    - ``egress.denied``: the gate refused the call (the default for a gate's own refusal).
+    - ``egress.gate_error``: the gate raised something other than ``EgressDenied``.
+    - ``egress.offline``: ``network.mode: offline`` and the destination is not local.
+
+    The message never carries prompt or request content.
+    """
+
+    def __init__(self, message: str = "outbound call refused", *, code: str = "egress.denied"):
+        super().__init__(message)
+        self.code = code
+
+
 class CapabilityError(AlgenAgentRuntimeError):
     error_kind = ErrorKind.INVALID_REQUEST
 

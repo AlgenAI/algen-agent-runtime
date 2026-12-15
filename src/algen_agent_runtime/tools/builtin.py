@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 
 from algen_agent_runtime.exceptions.errors import PolicyDeniedError
+from algen_agent_runtime.security.egress import EgressGuard, http_egress_request
 from algen_agent_runtime.security.network import (
     OutboundNetwork,
     create_safe_http_client,
@@ -30,12 +31,14 @@ def http_tool(
     allow_any_public_host: bool = False,
     client: httpx.AsyncClient | None = None,
     outbound: OutboundNetwork | None = None,
+    egress: EgressGuard | None = None,
 ) -> Tool:
     """``core.http``: one request to an allowlisted host, without following redirects.
 
     With no ``allowed_hosts`` the tool refuses every call unless ``allow_any_public_host``
     (``security.allow_any_public_host``) says the model may reach any public host. The body is
-    streamed and cut at ``MAX_HTTP_BODY_BYTES`` (``truncated: true``).
+    streamed and cut at ``MAX_HTTP_BODY_BYTES`` (``truncated: true``). ``egress`` is asked
+    about each request before its host is even resolved.
     """
     http_client = client or create_safe_http_client(
         allowed_hosts=allowed_hosts,
@@ -51,6 +54,16 @@ def http_tool(
                 "set security.allow_any_public_host: true to let the model reach any public host"
             )
         url = arguments["url"]
+        if egress is not None:
+            await egress.check(
+                http_egress_request(
+                    "core.http",
+                    url,
+                    tenant_id=context.tenant_id,
+                    user_id=context.user_id,
+                    run_id=context.run_id,
+                )
+            )
         await validate_outbound_url(url, allowed_hosts, allow_private_networks)
         async with http_client.stream(
             arguments.get("method", "GET"),

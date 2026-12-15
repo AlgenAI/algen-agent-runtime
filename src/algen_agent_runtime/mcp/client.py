@@ -27,9 +27,11 @@ from algen_agent_runtime.mcp.contracts import (
     MCPStdioServerConfig,
     MCPStreamableHttpServerConfig,
     MCPTransportType,
+    mcp_server_is_local,
     oauth_config,
 )
 from algen_agent_runtime.mcp.tokens import MCPTokenKey
+from algen_agent_runtime.security.egress import EgressGuard, EgressRequest
 from algen_agent_runtime.security.network import (
     DNSResolver,
     OutboundNetwork,
@@ -176,11 +178,16 @@ class MCPClientManager:
         oauth: MCPOAuthManager | None = None,
         max_oauth_connections: int = 256,
         outbound: OutboundNetwork | None = None,
+        egress: EgressGuard | None = None,
     ) -> None:
+        """``egress`` is asked before every connection to an HTTP or SSE server and every tool
+        call on one; with ``egress.offline`` a server that is not local is refused here."""
+        self._egress = egress
         self._configs: dict[str, MCPServerConfigBase] = {}
         for s in servers:
             if s.name in self._configs:
                 raise ConflictError(f"duplicate MCP server name: {s.name!r}")
+            self._check_offline(s)
             self._configs[s.name] = s
         self._environment = environment or {}
         self._security = security
@@ -212,7 +219,49 @@ class MCPClientManager:
     def add_server(self, config: MCPServerConfigBase) -> None:
         if config.name in self._configs:
             raise ConflictError(f"MCP server {config.name!r} already registered")
+        self._check_offline(config)
         self._configs[config.name] = config
+
+    def _check_offline(self, config: MCPServerConfigBase) -> None:
+        if self._egress is not None and self._egress.offline and not mcp_server_is_local(config):
+            raise ConfigurationError(
+                f"network.mode is offline: MCP server {config.name!r} is not local; serve it "
+                "on a loopback address, mark it local: true, or set network.mode: online"
+            )
+
+    async def _check_egress(
+        self,
+        config: MCPServerConfigBase,
+        operation: str,
+        *,
+        tenant_id: str | None = None,
+        user_id: str | None = None,
+        run_id: str | None = None,
+        tool: str | None = None,
+    ) -> None:
+        """Ask the egress gate about a call to an HTTP or SSE server; stdio servers run here."""
+        if self._egress is None or not isinstance(
+            config, (MCPStreamableHttpServerConfig, MCPSseServerConfig)
+        ):
+            return
+        try:
+            host = httpx.URL(config.url).host or None
+        except Exception:
+            host = None
+        await self._egress.check(
+            EgressRequest(
+                kind="mcp",
+                registration_id=config.name,
+                operation=operation,
+                host=host,
+                local=mcp_server_is_local(config),
+                tenant_id=tenant_id,
+                user_id=user_id,
+                run_id=run_id,
+                purpose="tool" if tool is not None else None,
+                tool=tool,
+            )
+        )
 
     def get_server(self, name: str) -> MCPServerConfigBase:
         if name not in self._configs:
@@ -228,6 +277,8 @@ class MCPClientManager:
         stored token, and without them the server's discovery principal is used, if any.
         """
         config = self.get_server(server_name)
+        # Before any session is opened or reused: nothing reaches the server when refused.
+        await self._check_egress(config, "connect", tenant_id=tenant_id, user_id=user_id)
         if oauth_config(config) is not None:
             return await self._connect_oauth(config, tenant_id, user_id)
         if server_name in self._connections:
@@ -676,6 +727,14 @@ class MCPClientManager:
         uses_oauth = oauth_config(config) is not None
 
         async def execute(arguments: dict[str, Any], context: ToolContext) -> dict[str, Any]:
+            await self._check_egress(
+                config,
+                "call_tool",
+                tenant_id=context.tenant_id,
+                user_id=context.user_id,
+                run_id=context.run_id,
+                tool=tool_def.name,
+            )
             # An OAuth server's tool always runs on the caller's own connection, never on the
             # one that listed the tools.
             active = await self._caller_session(config, context) if uses_oauth else session

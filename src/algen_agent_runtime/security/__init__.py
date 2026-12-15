@@ -18,8 +18,22 @@ link-local addresses at connect time, so DNS rebinding cannot reach them) and
 using it), for fetching a URL a user, a record or a model gave you; and ``AesGcmCipher`` (seal a
 host's own secrets at rest, with key rotation: ``generate_key``, ``needs_rotation``,
 ``DecryptionError``; ``SecretCipher`` is the protocol a KMS-backed cipher implements).
+
+The egress gate (see ``algen_agent_runtime.security.egress``): ``EgressGate`` (the protocol a
+deployment implements to allow or refuse each outbound call), ``EgressRequest`` (what it is
+asked about), ``EgressDenied`` (how it refuses), ``EgressGuard`` (how the Runtime asks it,
+failing closed and auditing each refusal) and ``is_loopback_host``.
 """
 
+from algen_agent_runtime.security.egress import (
+    EGRESS_AUDIT_ACTION,
+    EGRESS_AUDIT_TENANT,
+    EgressDenied,
+    EgressGate,
+    EgressGuard,
+    EgressRequest,
+    is_loopback_host,
+)
 from algen_agent_runtime.security.encryption import (
     AesGcmCipher,
     DecryptionError,
@@ -43,15 +57,22 @@ from algen_agent_runtime.security.redaction import (
 )
 
 __all__ = [
+    "EGRESS_AUDIT_ACTION",
+    "EGRESS_AUDIT_TENANT",
     "PII_ENTITIES",
     "SECRET_TOKEN_PATTERNS",
     "AesGcmCipher",
     "DecryptionError",
+    "EgressDenied",
+    "EgressGate",
+    "EgressGuard",
+    "EgressRequest",
     "SecretCipher",
     "create_safe_http_client",
     "fold_text",
     "generate_key",
     "hidden_value_marker",
+    "is_loopback_host",
     "is_sensitive_key",
     "redact_error_text",
     "redact_held",
