@@ -15,8 +15,10 @@ by raising ``EgressDenied``. It fails closed: any other exception it raises refu
 too. Nothing is sent for a refused call, and each refusal is audited as ``egress.denied``.
 
 ``network.mode: offline`` refuses, when the container is built, every model provider and MCP
-HTTP server that is not local, and refuses at call time any request whose destination is not
-local, whether or not a gate is configured.
+HTTP server that is not local, and what the gate cannot see: a host toolkit not listed in
+``network.offline_plugins`` and a ``remote_tool`` or ``HTTPModelService`` that is not local. It
+refuses at call time any request whose destination is not local, whether or not a gate is
+configured.
 """
 
 from __future__ import annotations

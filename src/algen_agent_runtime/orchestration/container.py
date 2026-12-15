@@ -607,7 +607,10 @@ def build_container(
     ``egress_gate`` is asked before every model provider call, MCP HTTP or SSE call and HTTP
     tool request (``algen_agent_runtime.security.egress``). It refuses with ``EgressDenied``; any
     other exception refuses too. Each refusal is audited as ``egress.denied``. With
-    ``network.mode: offline`` every destination that is not local is refused, gate or not.
+    ``network.mode: offline`` every destination that is not local is refused, gate or not, and
+    what the gate cannot see is refused when it is registered: a ``Toolkit`` in
+    ``additional_tools`` not listed in ``network.offline_plugins``, and a ``remote_tool`` or
+    ``HTTPModelService`` that is neither on a loopback host nor marked ``local``.
     """
     environment = environment or {}
     secret_provider = _ScopedEnvironmentSecretProvider(environment)
@@ -629,11 +632,13 @@ def build_container(
     agents = InMemoryAgentRegistry()
     for definition in settings.agents:
         agents.register(definition)
-    tools = ToolRegistry()
+    offline = settings.network.mode == "offline"
+    # Offline, a remote_tool or HTTPModelService that is not local is refused when registered.
+    tools = ToolRegistry(offline=offline)
     outbound = build_outbound_network(settings.network, environment)
     # Built first so the HTTP tools, the router and the MCP client share it; the audit log is
     # attached once it exists.
-    egress = EgressGuard(egress_gate, offline=settings.network.mode == "offline")
+    egress = EgressGuard(egress_gate, offline=offline)
     http_client = create_safe_http_client(
         allowed_hosts=settings.security.allowed_http_hosts,
         allow_private_networks=settings.security.allow_private_networks,
@@ -752,7 +757,7 @@ def build_container(
         maximum_graph_timeout_seconds=(settings.analytical_execution.default_graph_timeout_seconds),
     )
     analytical_methods = AnalyticalMethodRegistry()
-    model_services = ModelServiceRegistry()
+    model_services = ModelServiceRegistry(offline=offline)
     semantics = SemanticLayerRegistry()
     query_governance = QueryGovernanceEngine(
         QueryGovernancePolicy.model_validate(settings.query_governance.model_dump())
@@ -1095,6 +1100,13 @@ def build_container(
     plugin_manifests = load_declared_plugins(settings, plugin_context)
     for item in additional_tools:
         if isinstance(item, Toolkit):
+            # A toolkit's own client never reaches the egress gate (#177 review).
+            if offline and item.name not in settings.network.offline_plugins:
+                raise ConfigurationError(
+                    f"network.mode is offline: toolkit {item.name!r} is not listed in "
+                    "network.offline_plugins; list it once you have checked it calls only local "
+                    "destinations, or set network.mode: online"
+                )
             item.register(plugin_context)
         else:
             tools.register(item)

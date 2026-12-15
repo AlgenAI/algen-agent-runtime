@@ -2612,7 +2612,7 @@
     "stability": "experimental"
    },
    "HTTPModelService": {
-    "class": "(manifest: 'ModelServiceManifest', endpoint: 'str', *, headers: 'dict[str, str] | None' = None, allowed_hosts: 'tuple[str, ...]' = (), health_endpoint: 'str | None' = None, client: 'httpx.AsyncClient | None' = None, outbound: 'OutboundNetwork | None' = None) -> 'None'",
+    "class": "(manifest: 'ModelServiceManifest', endpoint: 'str', *, headers: 'dict[str, str] | None' = None, allowed_hosts: 'tuple[str, ...]' = (), health_endpoint: 'str | None' = None, client: 'httpx.AsyncClient | None' = None, outbound: 'OutboundNetwork | None' = None, local: 'bool' = False) -> 'None'",
     "methods": {
      "health": "(self) -> 'ModelServiceHealth'",
      "predict": "(self, request: 'ModelServiceRequest') -> 'ModelServiceResponse'"
@@ -2652,7 +2652,7 @@
     "stability": "experimental"
    },
    "ModelServiceRegistry": {
-    "class": "() -> 'None'",
+    "class": "(*, offline: 'bool' = False) -> 'None'",
     "methods": {
      "discover": "(self, kind: 'ModelServiceKind | None' = None) -> 'tuple[ModelServiceManifest, ...]'",
      "invoke": "(self, request: 'ModelServiceRequest', *, fallback: 'tuple[tuple[str, str | None], ...]' = (), allow_drifted: 'bool' = False) -> 'ModelServiceResponse'",

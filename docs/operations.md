@@ -3089,7 +3089,8 @@ container = build_container(settings, egress_gate=TenantEgressGate())
 - **Not covered.** `router.provider(name)` returns the adapter itself, whose calls the gate does
   not see. MCP OAuth token requests, OIDC discovery and JWKS, workflow notifications,
   `HTTPModelService` and `remote_tool` are not asked about; route them through
-  `network.egress_proxy` with its own policy.
+  `network.egress_proxy` with its own policy. Offline mode refuses the last three at start when
+  they are not local (below).
 - A host that builds the parts itself passes one `EgressGuard(gate, offline=..., audit=...)` to
   `ModelRouter(egress=...)`, `MCPClientManager(egress=...)`, `http_tool(egress=...)` and
   `http_api_tool(egress=...)`. A built container exposes it as `container.egress`.
@@ -3100,6 +3101,7 @@ destination is not local, and refuses at start what the Runtime cannot check cal
 ```yaml
 network:
   mode: offline
+  offline_plugins: [files]   # plugins and toolkits you checked call only local destinations
 providers:
   local:
     type: ollama
@@ -3114,8 +3116,6 @@ mcp_servers:
     transport: streamable_http
     url: https://tickets.internal/mcp
     local: true
-  network:
-    offline_plugins: [files]       # plugins you have checked call only local destinations
 ```
 
 Loading the settings fails, naming each one, while any of these is configured:
@@ -3127,7 +3127,17 @@ Loading the settings fails, naming each one, while any of these is configured:
   database clients), so you list only the plugins you have checked call local destinations;
 - a `workflow_notifications` webhook that is neither on a loopback host nor `local: true`.
 
-A plugin or host that registers a provider or MCP HTTP server later gets `ConfigurationError`.
+`build_container` also refuses, with `ConfigurationError`, what a host or plugin adds that the
+gate cannot see:
+
+- a `Toolkit` passed in `additional_tools` that is not listed in `network.offline_plugins` (its
+  client is its own);
+- a `remote_tool` whose endpoint is not on a loopback host, unless built with `local=True`;
+- an `HTTPModelService` whose endpoint or health endpoint is not on a loopback host, unless built
+  with `local=True`.
+
+A plugin or host that registers a provider, MCP HTTP server, `remote_tool` or `HTTPModelService`
+that is not local later gets `ConfigurationError` too.
 At call time any model, MCP or HTTP tool request whose destination is not local is refused with
 code `egress.offline` and audited, with or without a gate; this also refuses `core.http` and
 `http_tools` requests to hosts other than loopback.
@@ -3136,8 +3146,9 @@ code `egress.offline` and audited, with or without a gate; this also refuses `co
 policy (no default route, or `network.egress_proxy` with its own allowlist) as well. These paths
 are not asked about, so offline mode trusts the configuration:
 
-- tools and toolkits the host passes to `build_container(additional_tools=...)`, `remote_tool`
-  and `HTTPModelService`, which are the host's own code;
+- what a listed plugin or toolkit, or a plain `Tool` the host adds, does inside its handler
+  (offline mode trusts that you checked it), and a `remote_tool` or `HTTPModelService` marked
+  `local=True`;
 - an MCP server's OAuth requests: marking a server `local: true` says its authorization server is
   local too;
 - API authentication's OIDC discovery and JWKS requests, which go to the issuer you configure

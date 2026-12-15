@@ -30,9 +30,11 @@ Runtime retries and audits as `model.tool_call_invalid`. Since 0.2.0b6
 `providers.<name>.local: true` marks a self-hosted provider (an `openai_compatible` server on the
 deployment's own hardware) as local; `ollama`, `local_transformers` and `mock` are local by
 default. Only local providers load with `network.mode: offline` (docs/operations.md, "Egress gate
-and offline mode"). A plugin loads under offline mode only when the operator lists it in
-`network.offline_plugins`, because the Runtime cannot see the connections a connector opens
-itself: say in the plugin's docs which hosts each tool calls, so an operator can check them.
+and offline mode"). A plugin, or a toolkit a host passes to `build_container`, loads under offline mode only when
+the operator lists it in `network.offline_plugins`, because the Runtime cannot see the
+connections a connector opens itself: say in the plugin's docs which hosts each tool calls, so an
+operator can check them. A `remote_tool` or `HTTPModelService` it registers must be on a loopback
+host or built with `local=True`.
 
 ## Local Python tools
 
