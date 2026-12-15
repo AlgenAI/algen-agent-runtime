@@ -573,8 +573,10 @@ def _run_artifacts(args: argparse.Namespace) -> int:
                 assigned.extend(
                     {"artifact_id": item.artifact_id, "user_id": item.user_id} for item in batch
                 )
-                # A dry run changes nothing, so the next batch would repeat this one.
-                if args.dry_run or len(batch) < args.batch_size:
+                # A dry run changes nothing, so the next batch would repeat this one. A short
+                # batch is not the end: on PostgreSQL rows another backfill claimed first drop
+                # out of it, so only an empty batch says nothing is left.
+                if args.dry_run or not batch:
                     break
         except (CapabilityError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)

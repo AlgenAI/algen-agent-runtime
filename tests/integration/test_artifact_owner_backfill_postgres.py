@@ -112,9 +112,15 @@ async def test_concurrent_backfills_assign_each_artifact_once(database: Postgres
     for index in range(20):
         await store.put(_artifact(tenant, f"a{index:02d}", 30 - index, metadata={"by": "ana"}))
 
-    batches = await asyncio.gather(
-        *(backfill_artifact_owners(store, tenant, "by", limit=5) for _ in range(4))
+    batches = list(
+        await asyncio.gather(
+            *(backfill_artifact_owners(store, tenant, "by", limit=5) for _ in range(4))
+        )
     )
+    # A row another call claimed first drops out of a batch after its LIMIT, so a concurrent
+    # batch can come back short or empty; calling again until nothing changes finishes the rest.
+    while batch := await backfill_artifact_owners(store, tenant, "by", limit=5):
+        batches.append(batch)
 
     ids = [item.artifact_id for batch in batches for item in batch]
     assert len(ids) == len(set(ids)) == 20

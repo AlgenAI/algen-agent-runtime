@@ -88,7 +88,9 @@ async def backfill_artifact_owners(
 
     Only artifacts with no owner and no run change (one with a run belongs to the run's user),
     and only when the value, trimmed, is 1 to 256 characters. At most ``limit`` artifacts change
-    per call, oldest first; call again until it returns nothing. ``dry_run`` only reports what
+    per call, oldest first; call again until it returns nothing (a shorter batch is not the end:
+    on PostgreSQL, artifacts another backfill running at the same time claimed drop out of it,
+    and are never assigned twice). ``dry_run`` only reports what
     would change. Use a key your host wrote, never one a user could set at upload. With
     ``audits`` (an ``AuditLog``, such as ``container.runtime.audits``) each change is recorded as
     ``artifact.owner_assigned`` by ``actor_id``. Since 0.2.0b6; the memory, PostgreSQL and S3

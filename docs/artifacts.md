@@ -88,7 +88,9 @@ while assigned := await backfill_artifact_owners(
 
 Only the tenant's artifacts with no owner **and no run** change (one with a run already belongs to
 the run's user), and only when the value, trimmed, is 1 to 256 characters. The command works in
-batches (`--batch-size`, default 500) until nothing is left and prints what it changed as JSON;
+batches (`--batch-size`, default 500) until a batch changes nothing and prints what it changed as
+JSON. Two backfills of one tenant at the same time never give an artifact two owners, but one may
+stop before the other has finished; running the command again is safe and assigns the rest;
 `--dry-run` lists the first batch without changing anything. Each change is audited as
 `artifact.owner_assigned`. The memory, PostgreSQL and S3 stores support it
 (`assign_owners_from_metadata`); another store raises `CapabilityError`. **Use a key only your host
