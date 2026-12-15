@@ -121,6 +121,29 @@ fallback_models:
   - {name: fast, provider: groq, model: openai/gpt-oss-120b, routing_preference: ordered}
 ```
 
+## Local and cloud providers
+
+`routing_preference: local_first` adds 10,000 to a local provider's score and `cloud_first` to
+every other provider's (`ModelRouter.candidates` in `models/base.py`). That is more than
+`quality_tier` can add (at most 5,000), so the preferred group ranks first unless its observed
+latency is seconds worse; quality tier, latency and cost order providers within a group. A provider is local when its entry sets `local: true`. Without `local`, only the `ollama`
+and `local_transformers` types are local (`_LOCAL_PROVIDER_TYPES` in
+`orchestration/container.py`), so a local server behind `openai_compatible` (llama.cpp, vLLM,
+LM Studio) counts as cloud until you mark it. `local: false` makes an `ollama` entry that points
+at a remote host count as cloud. The flag only changes ranking: it does not change where requests
+go or which credentials are sent. Not available in 0.2.0b5 and earlier.
+
+```yaml
+providers:
+  vllm: {type: openai_compatible, base_url: http://127.0.0.1:8000/v1, default_model: qwen3-8b, local: true}
+  anthropic: {type: anthropic, default_model: claude-sonnet-5-5}
+agents:
+  - name: support-assistant
+    default_model: {name: local, provider: vllm, model: qwen3-8b, routing_preference: local_first}
+    fallback_models:
+      - {name: cloud, provider: anthropic, model: claude-sonnet-5-5, routing_preference: local_first}
+```
+
 ## One-off model calls
 
 A host that needs a model outside an agent run (a conversation title, a summary for a list, a

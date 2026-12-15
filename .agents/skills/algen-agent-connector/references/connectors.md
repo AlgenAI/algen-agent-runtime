@@ -20,7 +20,10 @@ endpoint. For Azure embeddings (retrieval, learned memory), set `embedding_deplo
 `azure_openai` entry or pass the embeddings deployment as `embedding_model` (since 0.2.0b5;
 before, Azure embeddings did not work). `deepseek` answers a `response_schema` in JSON mode with
 the Runtime verifying the schema (it has no strict `json_schema`). `routing_preference: ordered`
-tries a profile's candidates in the order declared. A model reads attached files only when its capabilities say so (`images`, and
+tries a profile's candidates in the order declared. `local_first` ranks local providers first;
+only `ollama` and `local_transformers` are local by default, so mark a local server behind
+`openai_compatible` (llama.cpp, vLLM, LM Studio) with `local: true` on its provider entry (not in
+0.2.0b5 or earlier; `local: false` marks an `ollama` entry on a remote host as cloud). A model reads attached files only when its capabilities say so (`images`, and
 `files` for PDF); a custom `ModelProvider` reports neither by default. A provider adapter returns
 a malformed or cut-off tool call as `InvalidToolCallError` (a retryable `ProviderError`), which the
 Runtime retries and audits as `model.tool_call_invalid`.
