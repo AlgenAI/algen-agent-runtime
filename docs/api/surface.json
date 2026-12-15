@@ -490,6 +490,9 @@
   "EventStreamOverflowError": [
    "AlgenAgentRuntimeError"
   ],
+  "GovernanceDeniedError": [
+   "PolicyDeniedError"
+  ],
   "InvalidToolCallError": [
    "ProviderError"
   ],
@@ -770,6 +773,7 @@
     "reason"
    ],
    "run.failed": [
+    "code",
     "error",
     "error_kind",
     "limit",
@@ -1152,7 +1156,7 @@
     }
    },
    "AgentRuntime": {
-    "class": "(*, agents: 'InMemoryAgentRegistry', router: 'ModelRouter', tools: 'ToolRegistry', tool_executor: 'ToolExecutor', planners: 'PlannerRegistry', contexts: 'ContextBuilderRegistry', policies: 'Any', verifiers: 'VerificationService', composers: 'ResponseComposerRegistry', runs: 'RunStore', memory: 'MemoryStore', events: 'EventPublisher', approvals: 'ApprovalService', audits: 'AuditLog | None' = None, observability: 'ObservabilityAdapter | None' = None, cache: 'CacheService | None' = None, context_artifacts: 'ContextArtifactService | None' = None, learned_memory_store: 'LearnedMemoryStore | None' = None, telemetry_include_content: 'bool' = False, telemetry_max_content_chars: 'int' = 16384, telemetry_trace_level: 'TraceLevel' = 'detailed', stream_delta_interval_seconds: 'float' = 0.0, artifacts: 'ArtifactStore | None' = None, attachment_limits: 'run_attachments.AttachmentLimits | None' = None) -> 'None'",
+    "class": "(*, agents: 'InMemoryAgentRegistry', router: 'ModelRouter', tools: 'ToolRegistry', tool_executor: 'ToolExecutor', planners: 'PlannerRegistry', contexts: 'ContextBuilderRegistry', policies: 'Any', verifiers: 'VerificationService', composers: 'ResponseComposerRegistry', runs: 'RunStore', memory: 'MemoryStore', events: 'EventPublisher', approvals: 'ApprovalService', audits: 'AuditLog | None' = None, observability: 'ObservabilityAdapter | None' = None, cache: 'CacheService | None' = None, context_artifacts: 'ContextArtifactService | None' = None, learned_memory_store: 'LearnedMemoryStore | None' = None, telemetry_include_content: 'bool' = False, telemetry_max_content_chars: 'int' = 16384, telemetry_trace_level: 'TraceLevel' = 'detailed', stream_delta_interval_seconds: 'float' = 0.0, artifacts: 'ArtifactStore | None' = None, attachment_limits: 'run_attachments.AttachmentLimits | None' = None, call_governor: 'CallGovernor | None' = None) -> 'None'",
     "methods": {
      "cancel": "(self, run_id: 'str', tenant_id: 'str') -> 'RunState'",
      "expire_paused_runs": "(self, *, clarification_timeout_seconds: 'float | None' = None, limit: 'int' = 1000) -> 'int'",
@@ -2197,6 +2201,14 @@
    }
   },
   "algen_agent_runtime.governance": {
+   "CallGovernor": {
+    "protocol": {
+     "check_model_call": "(self, call: 'GovernedModelCall') -> 'ModelCallGrant | None'",
+     "check_run": "(self, *, agent_id: 'str', agent_name: 'str', tenant_id: 'str') -> 'None'",
+     "check_tool_call": "(self, *, tool: 'str', arguments: 'Mapping[str, Any]', tenant_id: 'str', run_id: 'str') -> 'None'",
+     "settle_model_call": "(self, grant: 'ModelCallGrant | None', *, model: 'str', input_tokens: 'int | None' = None, output_tokens: 'int | None' = None, cost_usd: 'float | None' = None) -> 'None'"
+    }
+   },
    "DataTrustRequirement": {
     "model": {
      "certified": "bool",
@@ -2222,6 +2234,9 @@
    "GovernanceDecisionType": {
     "class": "(*values)"
    },
+   "GovernedModelCall": {
+    "class": "(*, registration_id: 'str', vendor: 'str', model: 'str', input_tokens: 'int', max_output_tokens: 'int | None' = None, streaming: 'bool' = False, purpose: 'str' = 'other', tenant_id: 'str | None' = None, user_id: 'str | None' = None, run_id: 'str | None' = None) -> None"
+   },
    "GovernedQueryExecutor": {
     "class": "(backend: 'QueryBackend', governance: 'QueryGovernanceEngine', *, estimator: 'QueryEstimator | None' = None, cache: 'CacheService | None' = None, audit: 'AuditSink | None' = None) -> 'None'",
     "methods": {
@@ -2243,6 +2258,9 @@
      "trust": "tuple[DataTrustRequirement, ...]",
      "user_id": "str"
     }
+   },
+   "ModelCallGrant": {
+    "class": "(*, model: 'str | None' = None, max_output_tokens: 'int | None' = None, handle: 'Any' = None) -> None"
    },
    "QueryBackend": {
     "protocol": {
@@ -3536,6 +3554,12 @@
   },
   "algen_agent_runtime.governance.executor.QueryBackend": {
    "execute": "(self, sql: 'str', parameters: 'tuple[Any, ...]') -> 'list[dict[str, Any]]'"
+  },
+  "algen_agent_runtime.governance.external.CallGovernor": {
+   "check_model_call": "(self, call: 'GovernedModelCall') -> 'ModelCallGrant | None'",
+   "check_run": "(self, *, agent_id: 'str', agent_name: 'str', tenant_id: 'str') -> 'None'",
+   "check_tool_call": "(self, *, tool: 'str', arguments: 'Mapping[str, Any]', tenant_id: 'str', run_id: 'str') -> 'None'",
+   "settle_model_call": "(self, grant: 'ModelCallGrant | None', *, model: 'str', input_tokens: 'int | None' = None, output_tokens: 'int | None' = None, cost_usd: 'float | None' = None) -> 'None'"
   },
   "algen_agent_runtime.mcp.tokens.MCPTokenStore": {
    "delete": "(self, key: 'MCPTokenKey') -> 'bool'",

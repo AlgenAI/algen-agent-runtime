@@ -49,6 +49,30 @@ class PolicyDeniedError(AlgenAgentRuntimeError):
     error_kind = ErrorKind.AUTHORIZATION
 
 
+class GovernanceDeniedError(PolicyDeniedError):
+    """An external governance service (a ``CallGovernor``, such as Traccia's) refused a run, a
+    model call or a tool call.
+
+    ``code`` says why:
+
+    - ``governance.blocked``: the service blocked the agent, or its policy denied the call (a
+      spend cap reached, a model outside the agent's boundary, a loop cap).
+    - ``governance.approval_pending``: the service queued the call for an approval in its own
+      console. The Runtime does not wait for it: the call is refused.
+    - ``governance.reshape_refused``: the service asked to swap the model for one the agent's
+      ``model_allowlist`` does not allow, so the call was refused rather than sent elsewhere.
+    - ``governance.unavailable``: the service could not be asked or rejected the Runtime's
+      credentials, and its fail mode is closed.
+
+    It is never retried. A refused model candidate falls back to the next one, which is asked
+    on its own; a refused run fails before its first step.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+
+
 class ApprovalMismatchError(PolicyDeniedError):
     """A call was refused because its approval does not cover it.
 

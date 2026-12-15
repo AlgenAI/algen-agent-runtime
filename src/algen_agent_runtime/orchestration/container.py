@@ -84,7 +84,11 @@ from algen_agent_runtime.events.bus import (
 )
 from algen_agent_runtime.exceptions.errors import ConfigurationError, ConflictError
 from algen_agent_runtime.frameworks import FrameworkAdapter, FrameworkAdapterRegistry
-from algen_agent_runtime.governance import QueryGovernanceEngine, QueryGovernancePolicy
+from algen_agent_runtime.governance import (
+    CallGovernor,
+    QueryGovernanceEngine,
+    QueryGovernancePolicy,
+)
 from algen_agent_runtime.memory.contracts import LearnedMemoryStore
 from algen_agent_runtime.memory.store import InMemoryLearnedMemoryStore, PostgresLearnedMemoryStore
 from algen_agent_runtime.methods import AnalyticalMethodRegistry
@@ -112,6 +116,7 @@ from algen_agent_runtime.observability.safe_spans import exception_log_text
 from algen_agent_runtime.observability.traccia_adapter import (
     NoopObservabilityAdapter,
     ObservabilityAdapter,
+    TracciaObservabilityAdapter,
     observability_adapter,
 )
 from algen_agent_runtime.observability.trace_levels import TraceLevelTracer
@@ -566,6 +571,7 @@ def build_container(
     usage_meter: UsageMeter | None = None,
     usage_meter_margin: float = 1.0,
     recovery_credentials: RecoveryCredentialsProvider | None = None,
+    call_governor: CallGovernor | None = None,
 ) -> Container:
     """Build an isolated runtime container.
 
@@ -584,10 +590,29 @@ def build_container(
     ``recovery_credentials`` supplies credentials for a run recovered at start that was acting
     with its caller's (``AgentRuntime.recovery_credentials``): a mapping to continue it with, or
     None to pause it in ``awaiting_credentials`` until the host resumes it with credentials.
+
+    ``call_governor`` (``algen_agent_runtime.governance.CallGovernor``) is an external policy
+    service asked before every run drive, model call and tool call. With
+    ``telemetry.traccia.governance_enabled`` the container builds Traccia's; passing another one
+    as well is a ``ConfigurationError``.
     """
     environment = environment or {}
     secret_provider = _ScopedEnvironmentSecretProvider(environment)
     observability = observability_adapter(settings.telemetry, environment)
+    traccia_governor = (
+        observability.call_governor()
+        if isinstance(observability, TracciaObservabilityAdapter)
+        else None
+    )
+    if traccia_governor is not None:
+        if call_governor is not None:
+            raise ConfigurationError(
+                "telemetry.traccia.governance_enabled builds Traccia's call governor; pass "
+                "call_governor only without it"
+            )
+        # Fails here, naming the missing function, when the installed traccia is too old.
+        traccia_governor.check_installed()
+        call_governor = traccia_governor
     agents = InMemoryAgentRegistry()
     for definition in settings.agents:
         agents.register(definition)
@@ -789,7 +814,10 @@ def build_container(
         else InMemoryToolExecutionStore()
     )
     router = ModelRouter(
-        cache=cache, usage_meter=usage_meter, reserve_input_margin=usage_meter_margin
+        cache=cache,
+        usage_meter=usage_meter,
+        reserve_input_margin=usage_meter_margin,
+        governor=call_governor,
     )
     provider_clients: list[httpx.AsyncClient] = []
     for name, provider_config in settings.providers.items():
@@ -1087,6 +1115,7 @@ def build_container(
         tracer=TraceLevelTracer(
             observability.tracer("algen_agent_runtime.tools"), settings.telemetry.trace_level
         ),
+        governor=call_governor,
     )
     learned_memory_store: LearnedMemoryStore = (
         PostgresLearnedMemoryStore(database, quotas)
@@ -1132,6 +1161,7 @@ def build_container(
             max_count=settings.security.max_attachments_per_run,
             max_bytes_total=settings.security.max_attachment_bytes_total,
         ),
+        call_governor=call_governor,
     )
     runtime.recovery_credentials = recovery_credentials
     if settings.runtime.subagent.enabled:

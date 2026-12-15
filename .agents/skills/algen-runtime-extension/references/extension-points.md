@@ -207,6 +207,29 @@ and about four characters per output token streamed. Declare `settle(self, ticke
 estimated: bool = False)` to tell estimates apart; a meter without the keyword gets a plain
 `settle`. Only a call that delivered nothing is released.
 
+## External governance service (call governor)
+
+Since 0.2.0b6 a policy service outside the Runtime plugs in as a `CallGovernor`
+(`algen_agent_runtime.governance`), passed to `build_container(call_governor=...)`; with
+`telemetry.traccia.governance_enabled` the container builds Traccia's (`TracciaCallGovernor`) and
+refuses a second one. The Runtime asks it:
+
+- `check_run(agent_id=, agent_name=, tenant_id=)` before every drive of a run (new, resumed,
+  recovered, delegated);
+- `check_model_call(GovernedModelCall)` in the `ModelRouter` before each candidate's dispatch, and
+  `settle_model_call(grant, model=, input_tokens=, output_tokens=, cost_usd=)` once it ends (no
+  tokens means release);
+- `check_tool_call(tool=, arguments=, tenant_id=, run_id=)` inside `ToolExecutor.execute`, after
+  the Runtime's own approval, permission, schema and `before_tool` checks; `arguments` have
+  credentials masked.
+
+Refuse only by raising `GovernanceDeniedError(code, message)`; a refused model candidate falls back
+to the next. A `ModelCallGrant(model=, max_output_tokens=)` reshapes a call: the router applies a
+model only when the agent's `model_allowlist` allows it on that provider (else it refuses with
+`governance.reshape_refused`) and an output cap only when it is lower. A governor never sees prompt
+text, and can only refuse or narrow what the Runtime's own checks allow. `settle_model_call` must not
+raise. Blocking I/O belongs off the event loop.
+
 ## MCP OAuth token storage
 
 `MCPTokenStore` keeps MCP OAuth tokens keyed by tenant, user and server; `SecretCipher` encrypts

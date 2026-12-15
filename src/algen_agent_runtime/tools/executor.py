@@ -18,12 +18,14 @@ from algen_agent_runtime.exceptions.errors import (
     ToolExecutionError,
     ToolNotAttemptedError,
 )
+from algen_agent_runtime.governance.external import CallGovernor
 from algen_agent_runtime.observability.metrics import instrument as metric_instrument
 from algen_agent_runtime.observability.safe_logging import runtime_logger
 from algen_agent_runtime.observability.safe_spans import runtime_tracer
 from algen_agent_runtime.persistence.tool_executions import InMemoryToolExecutionStore
 from algen_agent_runtime.policies.contracts import PolicyAction
 from algen_agent_runtime.policies.instrumentation import evaluate_policy_observed
+from algen_agent_runtime.security.redaction import redact
 from algen_agent_runtime.tools.blocking import run_blocking, track_threads, when_finished
 from algen_agent_runtime.tools.contracts import (
     Idempotency,
@@ -189,8 +191,14 @@ class ToolExecutor:
         executions: ToolExecutionStore | None = None,
         cache: CacheService | None = None,
         tracer: Any | None = None,
+        *,
+        governor: CallGovernor | None = None,
     ) -> None:
+        """``governor`` (a ``CallGovernor``, such as Traccia's) is asked about every call after
+        the executor's own approval, permission, schema and ``before_tool`` checks, and before
+        the call is recorded or run; it sees the arguments with credentials masked."""
         self._registry = registry
+        self._governor = governor
         self._policy_engine = policy_engine
         self._executions = executions or InMemoryToolExecutionStore()
         self._cache = cache
@@ -318,6 +326,15 @@ class ToolExecutor:
         arguments = _checked_arguments(
             name, definition, arguments, decision, approved=approval is not None
         )
+        if self._governor is not None:
+            # The external governance service (0.2.0b6): it can only refuse, never allow what
+            # the checks above refused. Nothing is recorded or run when it refuses.
+            await self._governor.check_tool_call(
+                tool=name,
+                arguments=redact(arguments),
+                tenant_id=context.tenant_id,
+                run_id=context.run_id,
+            )
         begin = asyncio.ensure_future(self._executions.begin(context, name))
         try:
             execution, reserved = await _landed(begin)

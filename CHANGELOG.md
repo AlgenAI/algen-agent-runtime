@@ -20,6 +20,13 @@ host code are listed in the `algen-runtime-host` skill
   or lacks access was reported ready before; with `runtime.readiness.model_providers: all` (or
   when it is the only provider under `any`) it now answers 503 until the key is fixed. 404, 429
   and other 4xx answers still count as up. (#163)
+- **Traccia governance is now enforced** (`telemetry.traccia.governance_enabled: true`). The
+  `traccia` extra requires traccia 0.1.36 or later, and the container refuses to build with an
+  older one. Runs, model calls and tool calls that Traccia's policies refuse now fail with
+  `GovernanceDeniedError` (`run.failed`: `reason: governance_denied`, `code`); up to 0.2.0b5 they
+  ran. Check the agent's policies in Traccia before upgrading a governed deployment.
+  `governance_agent_id`, when set, is also the Traccia agent id on the run's spans, and
+  `governance_fail_open` is sent to Traccia as `policy_fail_mode` (`open` / `closed`).
 
 ### You can now remove
 
@@ -28,9 +35,27 @@ host code are listed in the `algen-runtime-host` skill
   `run.failed` `reason: provider_credentials_rejected` (or `error_kind`), the readiness reason
   `authentication` / `authorization`, the `algen_agent_runtime.model.provider.credentials_rejected`
   metric or the `AlgenRuntimeModelCredentialsRejected` alert instead. (#163)
+- A Traccia `govern()` wrapper around `runtime.run`, `runtime.start` or a conversation turn
+  (the workaround in #160): the Runtime checks each run, model call and tool call itself. Keep one
+  only around your own code that calls a model outside a Runtime run.
 
 ### Fixed
 
+- **Traccia policies were never evaluated** (#160, #180). With `governance_enabled: true` no run,
+  model call or tool call reached Traccia's policy enforcement point: nothing called `govern()`,
+  the run scope left Traccia's per-call checks off, and those checks live only in Traccia's patched
+  official SDK clients and `@observe` tools, which the Runtime does not use. Now, for every
+  provider type and every tool:
+  - each drive of a run (new, resumed, recovered, delegated) checks the agent's status first, and a
+    blocked agent fails before its next step;
+  - each model call is checked with Traccia before dispatch (for every candidate the router tries,
+    streamed or not), and its spend reservation is settled with the tokens used, or released when
+    the call failed or was cancelled. A Model Boundary reshape is applied only to a model the
+    agent's `model_allowlist` allows; otherwise the call is refused (`governance.reshape_refused`);
+  - each tool call is checked inside `ToolExecutor.execute`, after the Runtime's own approval,
+    permission, schema and `before_tool` checks, and is neither recorded nor run when refused.
+  A model check sends the token estimate, never the prompt; a tool check sends the arguments with
+  credentials masked. The status check and policy checks run off the event loop.
 - A provider that rejects its credentials is no longer reported healthy: `health()` treated every
   status below 500 as up, so a revoked key kept `/health/ready` green while every call failed.
   The readiness entry now says why (`"provider.anthropic": {"status": "down", "reason":
@@ -87,6 +112,14 @@ host code are listed in the `algen-runtime-host` skill
   `model_provider_credentials_accepted` (info), emitted when a provider starts rejecting its
   credentials and when a call succeeds again; the alert rule `AlgenRuntimeModelCredentialsRejected`
   (`page`). (#163)
+- `CallGovernor` (`algen_agent_runtime.governance`), `GovernedModelCall`, `ModelCallGrant` and
+  `build_container(call_governor=...)`: an external policy service asked before every run drive,
+  model call and tool call; Traccia's is built from `governance_enabled`. Also
+  `ModelRouter(governor=...)`, `ToolExecutor(governor=...)` and `AgentRuntime(call_governor=...)`
+  for hosts that build these themselves.
+- `GovernanceDeniedError` (a `PolicyDeniedError`) with `code` `governance.blocked`,
+  `governance.approval_pending`, `governance.reshape_refused` or `governance.unavailable`;
+  `run.failed` carries `reason: governance_denied` and the `code`.
 
 ## [0.2.0b5] - 2026-11-16
 
