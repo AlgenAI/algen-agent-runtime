@@ -628,3 +628,92 @@ def test_mcp_server_locality() -> None:
     assert mcp_server_is_local(MCPSseServerConfig(name="s2", url="http://127.0.0.1:1/sse"))
     assert not mcp_server_is_local(REMOTE)
     assert mcp_server_is_local(REMOTE.model_copy(update={"local": True}))
+
+
+# Offline mode: what the gate cannot see is refused at start (review on #177) -------------------
+
+
+def _offline_agent(plugins: tuple[str, ...]) -> dict[str, Any]:
+    return {
+        "name": "helper",
+        "version": "1.0.0",
+        "description": "d",
+        "system_instructions": "s",
+        "default_model": {"name": "m", "provider": "ollama", "model": "llama3"},
+        "domain_plugins": list(plugins),
+    }
+
+
+def _offline(**extra: Any) -> dict[str, Any]:
+    return {
+        "network": {"mode": "offline", **extra.pop("network", {})},
+        "providers": {"ollama": {"type": "ollama", "default_model": "llama3"}},
+        **extra,
+    }
+
+
+def test_offline_refuses_a_plugin_the_operator_has_not_listed() -> None:
+    # A connector's own HTTP, IMAP or database client never reaches the gate.
+    with pytest.raises(ValidationError, match=r"not listed in network.offline_plugins: gmail"):
+        AppSettings.model_validate(
+            _offline(
+                agents=[_offline_agent(("gmail", "files"))], network={"offline_plugins": ["files"]}
+            )
+        )
+
+
+def test_offline_accepts_plugins_the_operator_listed() -> None:
+    settings = AppSettings.model_validate(
+        _offline(agents=[_offline_agent(("files",))], network={"offline_plugins": ["files"]})
+    )
+    assert settings.network.offline_plugins == ("files",)
+
+
+def test_offline_plugins_are_not_checked_online() -> None:
+    settings = AppSettings.model_validate(
+        {
+            "providers": {"ollama": {"type": "ollama", "default_model": "llama3"}},
+            "agents": [_offline_agent(("gmail",))],
+        }
+    )
+    assert settings.network.mode == "online"
+
+
+def test_offline_refuses_a_notification_webhook_that_is_not_local() -> None:
+    with pytest.raises(ValidationError, match="workflow_notifications webhook that is not local"):
+        AppSettings.model_validate(
+            _offline(workflow_notifications={"webhook_url": "https://hooks.example.com/algen"})
+        )
+
+
+@pytest.mark.parametrize(
+    "notifications",
+    [
+        {"webhook_url": "https://127.0.0.1:8443/algen"},
+        {"webhook_url": "https://ops.internal/algen", "local": True},
+    ],
+)
+def test_offline_accepts_a_loopback_or_local_notification_webhook(
+    notifications: dict[str, Any],
+) -> None:
+    settings = AppSettings.model_validate(_offline(workflow_notifications=notifications))
+    assert settings.workflow_notifications is not None
+
+
+async def test_an_egress_refusal_releases_the_governance_grant_and_falls_back() -> None:
+    # Governance is asked first and may reserve spend; the egress gate then refuses the
+    # candidate, so its grant is released and the next candidate answers.
+    from test_call_governor import PROFILES as GOVERNED
+    from test_call_governor import RecordingGovernor, request
+
+    governor = RecordingGovernor()
+    router = ModelRouter(governor=governor, egress=EgressGuard(Gate(deny=frozenset({"primary"}))))
+    router.register_provider(MockModelProvider(["from first"]), registration_id="primary")
+    router.register_provider(MockModelProvider(["from second"]), registration_id="backup")
+
+    response = await router.generate(request(), GOVERNED)
+
+    assert response.message.text_content == "from second"
+    released, used = governor.settled
+    assert released == ("grant-1", "m-1", None, None)
+    assert used[0] == "grant-2" and used[1] == "m-2"

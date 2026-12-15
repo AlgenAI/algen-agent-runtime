@@ -38,6 +38,7 @@ from algen_agent_runtime.policies.contracts import (
     PolicyPoint,
 )
 from algen_agent_runtime.retrieval.contracts import RetrievalMode, SourceDocument
+from algen_agent_runtime.security.egress import is_loopback_host
 from algen_agent_runtime.security.network import check_host_allowlist
 from algen_agent_runtime.security.outbound import NetworkSettings
 from algen_agent_runtime.security.sandbox import SandboxSettings
@@ -935,6 +936,11 @@ class WorkflowNotificationSettings(StrictSettings):
     """Where the workflow service reports runs that wait for someone, or end."""
 
     webhook_url: str = Field(min_length=8, max_length=2048)
+    local: bool = Field(
+        default=False,
+        description="Whether the webhook runs on infrastructure you control. network.mode: "
+        "offline refuses a webhook that is neither on a loopback host nor marked local.",
+    )
     # env:// reference to the key that signs each event (X-Algen-Signature: sha256=<hex>).
     signing_secret: str | None = None
     events: tuple[str, ...] = (
@@ -1032,18 +1038,41 @@ class AppSettings(StrictSettings):
         servers = sorted(
             server.name for server in self.mcp_servers if not mcp_server_is_local(server)
         )
+        # The Runtime cannot see a plugin's own connections, so only plugins the operator
+        # names as local may load (#177 review).
+        allowed_plugins = set(self.network.offline_plugins)
+        plugins = sorted(
+            {
+                name
+                for agent in self.agents
+                for name in agent.domain_plugins
+                if name not in allowed_plugins
+            }
+        )
+        notifications = self.workflow_notifications
         problems = []
         if providers:
             problems.append(f"model providers that are not local: {', '.join(providers)}")
         if servers:
             problems.append(f"MCP HTTP servers that are not local: {', '.join(servers)}")
+        if plugins:
+            problems.append(
+                f"domain plugins not listed in network.offline_plugins: {', '.join(plugins)}"
+            )
+        if (
+            notifications is not None
+            and not notifications.local
+            and not is_loopback_host(urlparse(notifications.webhook_url).hostname)
+        ):
+            problems.append("a workflow_notifications webhook that is not local")
         if problems:
             raise ValueError(
                 "network.mode is offline, which refuses "
                 + "; ".join(problems)
                 + ". Use local providers (ollama, local_transformers, or local: true on a "
-                "self-hosted one) and MCP servers on loopback or marked local: true, or set "
-                "network.mode: online"
+                "self-hosted one), MCP servers and notification webhooks on loopback or marked "
+                "local: true, and list in network.offline_plugins the plugins you have checked "
+                "call only local destinations; or set network.mode: online"
             )
         return self
 

@@ -3058,7 +3058,8 @@ container = build_container(settings, egress_gate=TenantEgressGate())
   `ModelRouter(egress=...)`, `MCPClientManager(egress=...)`, `http_tool(egress=...)` and
   `http_api_tool(egress=...)`. A built container exposes it as `container.egress`.
 
-`network.mode: offline` (default `online`) turns every cloud call off:
+`network.mode: offline` (default `online`) refuses every model, MCP and HTTP tool call whose
+destination is not local, and refuses at start what the Runtime cannot check call by call:
 
 ```yaml
 network:
@@ -3077,12 +3078,35 @@ mcp_servers:
     transport: streamable_http
     url: https://tickets.internal/mcp
     local: true
+  network:
+    offline_plugins: [files]       # plugins you have checked call only local destinations
 ```
 
-Loading the settings fails, naming each one, while a provider or MCP HTTP server is not local; a
-plugin or host that registers one later gets `ConfigurationError`. At call time any request whose
-destination is not local is refused with code `egress.offline` and audited, with or without a
-gate; this also refuses `core.http` and `http_tools` requests to hosts other than loopback.
+Loading the settings fails, naming each one, while any of these is configured:
+
+- a model provider that is not local (`ollama`, `local_transformers`, `mock`, or `local: true`);
+- an MCP `streamable_http` or `sse` server that is neither on a loopback address nor `local: true`;
+- an agent's domain plugin not listed in `network.offline_plugins`. The Runtime cannot see a
+  plugin's own connections (the algen-agent-tools connectors open their own HTTP, IMAP, SMTP and
+  database clients), so you list only the plugins you have checked call local destinations;
+- a `workflow_notifications` webhook that is neither on a loopback host nor `local: true`.
+
+A plugin or host that registers a provider or MCP HTTP server later gets `ConfigurationError`.
+At call time any model, MCP or HTTP tool request whose destination is not local is refused with
+code `egress.offline` and audited, with or without a gate; this also refuses `core.http` and
+`http_tools` requests to hosts other than loopback.
+
+**What offline mode does not check.** It is not a network firewall: keep a network-level egress
+policy (no default route, or `network.egress_proxy` with its own allowlist) as well. These paths
+are not asked about, so offline mode trusts the configuration:
+
+- tools and toolkits the host passes to `build_container(additional_tools=...)`, `remote_tool`
+  and `HTTPModelService`, which are the host's own code;
+- an MCP server's OAuth requests: marking a server `local: true` says its authorization server is
+  local too;
+- API authentication's OIDC discovery and JWKS requests, which go to the issuer you configure
+  (point it at an identity provider inside the deployment);
+- `router.provider(name)` used directly instead of through the router.
 
 ### Remote service identity: mTLS, private CAs and pinning
 

@@ -313,6 +313,7 @@
   "network.egress_proxy.url": "string",
   "network.egress_proxy.username": "string | null",
   "network.mode": "enum[\"online\", \"offline\"]",
+  "network.offline_plugins": "list[string]",
   "network.remotes": "object",
   "plugins": "object",
   "plugins.require_signed": "boolean",
@@ -465,6 +466,7 @@
   "telemetry.trace_level": "enum[\"minimal\", \"standard\", \"detailed\"]",
   "workflow_notifications": "object | null",
   "workflow_notifications.events": "list[string]",
+  "workflow_notifications.local": "boolean",
   "workflow_notifications.signing_secret": "string | null",
   "workflow_notifications.webhook_url": "string",
   "workflows": "object"

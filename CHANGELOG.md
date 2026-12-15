@@ -140,10 +140,14 @@ host code are listed in the `algen-runtime-host` skill
   sent for a refused call, a refused model candidate falls back to the next one, and each refusal
   is audited as `egress.denied`. `EgressGuard` wires one gate into a `ModelRouter`,
   `MCPClientManager`, `http_tool` or `http_api_tool` built by hand; `container.egress` exposes it.
-- `network.mode: offline` (default `online`): loading settings fails while a model provider or MCP
-  HTTP server is not local, `ModelRouter.register_provider` and `MCPClientManager` refuse one with
-  `ConfigurationError`, and any call whose destination is not local is refused at call time
-  (`egress.offline`).
+- `network.mode: offline` (default `online`): loading settings fails while a model provider, MCP
+  HTTP server or `workflow_notifications` webhook is not local (`local: true` marks a webhook), or
+  an agent's domain plugin is not listed in `network.offline_plugins`, since the Runtime cannot
+  see a plugin's own connections; `ModelRouter.register_provider` and `MCPClientManager` refuse a
+  provider or server that is not local with `ConfigurationError`, and any model, MCP or HTTP tool
+  call whose destination is not local is refused at call time (`egress.offline`). Tools the host
+  adds, `remote_tool`, `HTTPModelService`, MCP OAuth and OIDC requests are not checked; keep a
+  network-level egress policy as well.
 - `providers.<name>.local` marks a self-hosted provider as local (for example an
   `openai_compatible` server on the deployment's own hardware); a hosted type needs its own
   `base_url` to be marked local. MCP `streamable_http` and `sse` servers take `local: true`; one on
