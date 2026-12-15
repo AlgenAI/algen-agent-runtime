@@ -821,6 +821,7 @@
       "agent.run.id": "str",
       "agent.session.id": "str",
       "agent.tenant.id": "str",
+      "agent.type": "str",
       "agent.user.id": "str",
       "agent.version": "str",
       "gen_ai.agent.id": "str",
@@ -861,7 +862,6 @@
           "agent.run.step_count": "int",
           "agent.run.tool_calls": "int",
           "agent.span.type": "str",
-          "agent.type": "str",
           "gen_ai.operation.name": "str",
           "span.type": "agent"
         },
@@ -1203,6 +1203,9 @@
           "gen_ai.usage.cache_read.input_tokens": "int",
           "gen_ai.usage.input_tokens": "int",
           "gen_ai.usage.output_tokens": "int",
+          "guardrail.stream.checks": "int",
+          "guardrail.stream.releases": "int",
+          "guardrail.stream.withheld": "bool",
           "llm.finish_reason": "tool_calls",
           "llm.latency_ms": "int",
           "llm.model": "str",
@@ -1240,246 +1243,6 @@
           "policy.triggered",
           "policy.triggered_count"
         ]
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.redacted",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": true,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.redacted",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": true,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.redacted",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": true,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
       },
       {
         "attributes": {
@@ -1711,6 +1474,7 @@
           "agent.run.id",
           "agent.session.id",
           "agent.tenant.id",
+          "agent.type",
           "agent.user.id",
           "agent.version",
           "gen_ai.agent.id",
@@ -1793,6 +1557,7 @@
           "agent.run.id",
           "agent.session.id",
           "agent.tenant.id",
+          "agent.type",
           "agent.user.id",
           "agent.version",
           "gen_ai.agent.id",
@@ -2052,6 +1817,9 @@
           "gen_ai.usage.cache_read.input_tokens": "int",
           "gen_ai.usage.input_tokens": "int",
           "gen_ai.usage.output_tokens": "int",
+          "guardrail.stream.checks": "int",
+          "guardrail.stream.releases": "int",
+          "guardrail.stream.withheld": "bool",
           "llm.finish_reason": "stop",
           "llm.latency_ms": "int",
           "llm.model": "str",
@@ -2086,246 +1854,6 @@
           "policy.triggered",
           "policy.triggered_count"
         ]
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.redacted",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": true,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.redacted",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": true,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.redacted",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": true,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "input_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "secrets",
-          "guardrail.reason_code": "secret.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.secrets",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "pii",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "pii",
-          "guardrail.reason_code": "pii.clear",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.pii",
-        "parent": "agent.model.call",
-        "status": "UNSET"
-      },
-      {
-        "attributes": {
-          "guardrail.boundary": "str",
-          "guardrail.category": "output_validation",
-          "guardrail.enforcement_mode": "str",
-          "guardrail.evidence_type": "str",
-          "guardrail.name": "output_validation",
-          "guardrail.reason_code": "output_validation.passed",
-          "guardrail.source_sdk": "str",
-          "guardrail.triggered": false,
-          "span.type": "guardrail"
-        },
-        "name": "guardrail.output_validation",
-        "parent": "agent.model.call",
-        "status": "UNSET"
       },
       {
         "attributes": {

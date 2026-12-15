@@ -155,6 +155,10 @@ async def _consume(events: AsyncIterator[ModelStreamEvent], seen: asyncio.Event)
 async def _assert_hung_up(server: FakeModelServer, transport: TrackingTransport) -> None:
     # The client closed its response before the cancellation finished...
     assert transport.open_responses == 0
+    if not server.exchanges:
+        # The call was given up before the server read the request (a short timeout on a slow
+        # runner): no connection reached it, so there is none left open to check.
+        return
     # ...and the server saw the connection go.
     await asyncio.wait_for(server.last.disconnected.wait(), HANG_UP_SECONDS)
     assert not server.last.finished

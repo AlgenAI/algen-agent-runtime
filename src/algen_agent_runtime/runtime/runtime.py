@@ -3979,6 +3979,12 @@ class AgentRuntime:
                 span.set_attribute("error.type", type(exc).__name__)
                 raise
             span.set_attribute("tool.status", "failed" if result.failed else "completed")
+            if result.failed:
+                # A tool that reported a failure is an error in the trace too (#164), never
+                # with the tool's own text, which may quote its input.
+                self.observability.set_span_outcome(
+                    span, failed=True, description="tool reported a failure"
+                )
             span.set_attribute("tool.result_chars", len(tool_text))
             span.set_attribute("tool.result.redacted", result.redacted)
             span.set_attribute("tool.artifact_count", len(result.artifact_ids))
@@ -4783,6 +4789,12 @@ class AgentRuntime:
         """Record the text ``guard`` releases now as ``model.delta``; whether there was any."""
         was_withheld = guard.withheld
         text = await guard.release(final=final)
+        if final or (guard.withheld and not was_withheld):
+            # One summary on the model call's span instead of a span per check (#164).
+            span = trace.get_current_span()
+            span.set_attribute("guardrail.stream.checks", guard.checks)
+            span.set_attribute("guardrail.stream.releases", guard.releases + (1 if text else 0))
+            span.set_attribute("guardrail.stream.withheld", guard.withheld)
         if text:
             self._streamed_steps[state.id] = step_id
             await self._emit(state, "model.delta", {"delta": text}, step_id)
@@ -5042,11 +5054,13 @@ class AgentRuntime:
             "gen_ai.agent.version": agent.version,
             "gen_ai.conversation.id": state.session_id,
             "agent.version": agent.version,
+            # On every span (#164): an exporter that fills a missing agent.type with its own
+            # default (Traccia's is "workflow") made it differ between spans of one run.
+            "agent.type": agent.metadata.get("type", "workflow" if agent.workflow else "agent"),
         }
         if root:
             # Descriptive attributes belong to the run, not to each of its spans.
             descriptive = {
-                "agent.type": agent.metadata.get("type", "workflow" if agent.workflow else "agent"),
                 "agent.description": agent.description,
                 "agent.capabilities": ",".join(sorted(agent.capabilities)),
                 "agent.tags": ",".join(sorted(agent.tags)),
