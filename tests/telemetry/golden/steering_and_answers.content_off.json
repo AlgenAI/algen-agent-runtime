@@ -1679,6 +1679,7 @@
       "agent.run.id": "str",
       "agent.session.id": "str",
       "agent.tenant.id": "str",
+      "agent.type": "str",
       "agent.user.id": "str",
       "agent.version": "str",
       "gen_ai.agent.id": "str",
@@ -1705,7 +1706,6 @@
           "agent.run.step_count": "int",
           "agent.run.tool_calls": "int",
           "agent.span.type": "str",
-          "agent.type": "str",
           "gen_ai.operation.name": "str",
           "span.type": "agent"
         },
@@ -2347,7 +2347,6 @@
           "agent.run.step_count": "int",
           "agent.run.tool_calls": "int",
           "agent.span.type": "str",
-          "agent.type": "str",
           "gen_ai.operation.name": "str",
           "span.type": "agent"
         },
@@ -2832,7 +2831,6 @@
           "agent.run.step_count": "int",
           "agent.run.tool_calls": "int",
           "agent.span.type": "str",
-          "agent.type": "str",
           "gen_ai.operation.name": "str",
           "span.type": "agent"
         },
@@ -3209,7 +3207,6 @@
           "agent.run.step_count": "int",
           "agent.run.tool_calls": "int",
           "agent.span.type": "str",
-          "agent.type": "str",
           "gen_ai.operation.name": "str",
           "span.type": "agent"
         },
@@ -3746,7 +3743,6 @@
           "agent.run.step_count": "int",
           "agent.run.tool_calls": "int",
           "agent.span.type": "str",
-          "agent.type": "str",
           "gen_ai.operation.name": "str",
           "span.type": "agent"
         },

@@ -15,6 +15,11 @@ host code are listed in the `algen-runtime-host` skill
 
 ### Upgrade notes
 
+- **Fewer guardrail spans for streamed answers** (#164). The checks of streamed text no longer
+  open a `guardrail.<name>` span each under `agent.model.call` (hundreds per answer); the model
+  call carries `guardrail.stream.checks`, `guardrail.stream.releases` and
+  `guardrail.stream.withheld` instead. The complete answer's checks are traced as before.
+  Dashboards that count guardrail spans per run see far fewer for streamed runs.
 - `/health/ready` now reports an OpenAI-compatible provider (OpenAI, Anthropic, Azure OpenAI and
   the other adapters) `down` when `GET /models` answers 401 or 403. A service whose key is revoked
   or lacks access was reported ready before; with `runtime.readiness.model_providers: all` (or
@@ -55,6 +60,10 @@ host code are listed in the `algen-runtime-host` skill
   agent's offline mode): `create_app(..., workflow_agent_runner=...)`. (#156)
 
 ### Fixed
+
+- A tool that reports a failure (`failed=True`) now marks its `agent.tool.call` span `ERROR`, as
+  one that raises does, and every Runtime span carries `agent.type`, which Traccia's enricher filled
+  with `workflow` on spans without it, so the value changed between spans of one run (#164).
 
 - **A run that fails looks failed in its trace** (#168). The `agent.run` span's status is `ERROR`
   when the run ends `failed` or `timed_out`, with the run's masked error as its description; it

@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 from enum import Enum
 from typing import Any, Protocol
 
@@ -823,6 +823,18 @@ class _AuditLog(Protocol):
     async def append(self, event: AuditEvent) -> None: ...
 
 
+class _UntracedSpan:
+    """Stands in for a guardrail span where none is recorded."""
+
+    def set_attribute(self, key: str, value: Any) -> None:
+        return None
+
+
+@contextmanager
+def _untraced_guardrail(**_: Any) -> Iterator[_UntracedSpan]:
+    yield _UntracedSpan()
+
+
 class CompositePolicyEngine:
     def __init__(
         self,
@@ -959,7 +971,11 @@ class CompositePolicyEngine:
                 skipped.append(policy.name)
                 continue
             invoked.append(policy.name)
-            with self._guardrail_scope(
+            # Streamed text is checked piece by piece, several times per piece (stream_guard):
+            # those checks get no span each; the model call records how many ran, and the whole
+            # answer is checked and traced once more when it is complete (0.2.0b6, #164).
+            scope = _untraced_guardrail if context.get("streaming") else self._guardrail_scope
+            with scope(
                 name=policy.name,
                 category=policy.category,
                 enforcement_mode=getattr(policy, "enforcement_mode", "unknown"),

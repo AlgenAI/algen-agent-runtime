@@ -196,7 +196,6 @@
           "agent.run.step_count",
           "agent.run.tool_calls",
           "agent.span.type",
-          "agent.type",
           "gen_ai.operation.name"
         ]
       },

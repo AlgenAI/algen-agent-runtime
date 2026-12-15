@@ -2691,6 +2691,18 @@ call is made, so a call the provider refused can still be found by model; the re
 replace them when it answers. Each exception is recorded once on a span (on a Traccia span it was
 recorded twice up to 0.2.0b5).
 
+**Streamed text checks are counted, not traced one by one** (since 0.2.0b6). A streamed answer is
+checked by the `after_model` and `final_response` policies piece by piece, several times per piece,
+so a secret split across chunks is still masked. Up to 0.2.0b5 each of those checks opened a
+`guardrail.<name>` span under `agent.model.call`: hundreds per answer. Now the checks still run but
+get no span each; the model call records `guardrail.stream.checks`, `guardrail.stream.releases` and
+`guardrail.stream.withheld` (true when a policy refused the streamed text). The complete answer is
+still checked, and traced with a `guardrail.<name>` span per policy, by the run's own `after_model`
+and `final_response`. A failed tool (`tool.status: failed`, whether it raised or returned
+`failed=True`) sets its `agent.tool.call` span status to `ERROR`; and every Runtime span carries
+`agent.type`, so an exporter that fills a missing one with its own default (Traccia's is
+`workflow`) no longer makes it differ between spans of one run.
+
 #### Traccia policy enforcement (`governance_enabled`)
 
 Traccia's platform policies (Spend Cap, Model Boundary, Loop Cap, tool approvals) are opt-in and

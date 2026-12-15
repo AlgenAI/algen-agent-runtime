@@ -53,6 +53,10 @@ class StreamTextGuard:
         self._released = 0  # absolute offset of the first unreleased character
         self.withheld = False
         self.emitted = False
+        # Counted for the model call's trace (0.2.0b6): each policy check of streamed text, and
+        # each release that sent text. The checks themselves are not traced one by one.
+        self.checks = 0
+        self.releases = 0
 
     def add(self, delta: str) -> None:
         if not self.withheld:
@@ -97,6 +101,7 @@ class StreamTextGuard:
         self._base = keep_from
         if released:
             self.emitted = True
+            self.releases += 1
         return released
 
     def _slice(self, start: int, stop: int) -> str:
@@ -110,4 +115,5 @@ class StreamTextGuard:
     async def _checked(self, text: str) -> str | None:
         if not text.strip():
             return text
+        self.checks += 1
         return await self._check(text)
