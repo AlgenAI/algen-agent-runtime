@@ -19,6 +19,7 @@
         "error_type": "str",
         "max_attempts": "int",
         "model": "str",
+        "profile": "str",
         "provider": "str",
         "step_id": "str",
         "usage": "null"

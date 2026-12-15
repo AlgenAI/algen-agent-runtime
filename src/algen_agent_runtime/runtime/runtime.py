@@ -2985,19 +2985,27 @@ class AgentRuntime:
     ) -> None:
         """Audit one model call attempt that did not complete, as ``retried`` or ``failed``.
 
-        The provider and model are the attempt's first candidate: the router may also have tried
-        its fallbacks. The error is recorded by kind and class only, never its text, which can
-        quote the prompt or the provider's response.
+        The provider and model are the attempt's first candidate: the first profile that names
+        both, since the router skips one that does not (it may also have tried the fallbacks
+        after it). When no profile names both, no model was called and the record names the
+        first profile (``profile:<name>``). The error is recorded by kind and class only, never
+        its text, which can quote the prompt or the provider's response.
         """
-        profile = profiles[0]
+        profile = next((item for item in profiles if item.provider and item.model), profiles[0])
         kind = error.error_kind if isinstance(error, AlgenAgentRuntimeError) else ErrorKind.UNKNOWN
+        resource = (
+            f"{profile.provider}/{profile.model}"
+            if profile.provider and profile.model
+            else f"profile:{profile.name}"
+        )
         await self._audit(
             state,
             "model.call",
             outcome,
-            f"{profile.provider}/{profile.model}",
+            resource,
             {
                 "step_id": step_id,
+                "profile": profile.name,
                 "attempt": attempt + 1,
                 "max_attempts": max_attempts,
                 "provider": profile.provider,

@@ -1292,13 +1292,17 @@ failed, or failed and was retried, left no audit record. Not in 0.2.0b5 or earli
 | `retried` | the attempt failed with a retryable error and the run retries it (the `model.retrying` run event follows) | `step_id`, `attempt`, `max_attempts`, `provider`, `model`, `error_kind`, `error_type`, `usage` |
 | `failed` | the attempt failed and the call ends: an error that is not retryable, the last attempt, an exhausted budget, a response over the size limit, no healthy candidate | the same as `retried` |
 
-On `retried` and `failed`, `provider` and `model` are the step's first candidate (the router may
-also have tried its fallbacks within the attempt), `error_kind` is the `ErrorKind` value
+On `retried` and `failed`, `provider` and `model` are the step's first candidate: the first
+profile that names both, since the router skips a profile that leaves the choice to capabilities
+(the router may also have tried its fallbacks within the attempt). `profile` is that profile's
+name; when no profile names a provider and model, no model was called, `provider` and `model` are
+None and `resource_id` is `profile:<name>`. `error_kind` is the `ErrorKind` value
 (`unknown` for an error that is not a Runtime error), `error_type` the exception's class name,
 and `usage` the token usage of a response the Runtime received and then rejected (cut off at the
 output-token limit, blocked by a content filter, empty where a schema was required), otherwise
 None. The error text is never recorded: a provider's message can quote the prompt or its own
-response. A cancelled call is not audited as an attempt.
+response. A cancelled call is not audited as an attempt. If the audit store fails while a failed
+attempt is recorded, the run fails with the store's error, as it does for a completed call.
 
 ## Resumable execution budgets
 

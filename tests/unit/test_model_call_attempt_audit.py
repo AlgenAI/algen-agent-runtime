@@ -21,6 +21,7 @@ from algen_agent_runtime.types.contracts import (
     ErrorKind,
     FinishReason,
     Message,
+    ModelProfile,
     ModelRequest,
     ModelResponse,
     RetryPolicy,
@@ -160,3 +161,28 @@ async def test_no_prompt_or_error_text_reaches_the_audit_record() -> None:
     payload = json.dumps([event.model_dump(mode="json") for event in records])
     assert "ACME-SECRET-PROMPT-7731" not in payload
     assert "echoed" not in payload
+
+
+async def test_an_attempt_names_the_profile_the_router_called_not_none() -> None:
+    # A default profile that names no provider or model is skipped by the router, which calls
+    # the fallback: the record names the fallback, not "None/None".
+    provider = _Flaky([_unavailable()])
+    runtime = make_runtime(
+        provider,
+        make_agent(
+            default_model=ModelProfile(name="any-chat"),
+            fallback_models=(ModelProfile(name="local", provider="mock", model="deterministic"),),
+            retry_policy=RetryPolicy(max_attempts=3, initial_backoff_seconds=0),
+        ),
+    )
+    router = ModelRouter()
+    router.register_provider(provider)
+    runtime.router = router
+
+    result = await _run(runtime)
+
+    assert result.status == RunStatus.COMPLETED, result.error
+    retried, _completed = await _model_calls(runtime)
+    assert retried.resource_id == "mock/deterministic"
+    assert retried.metadata["profile"] == "local"
+    assert retried.metadata["provider"] == "mock"

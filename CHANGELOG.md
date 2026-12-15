@@ -161,8 +161,8 @@ host code are listed in the `algen-runtime-host` skill
 ### Added
 
 - Every model call attempt is audited as `model.call`: a failed attempt as `retried` (the run
-  retries it) or `failed` (the call ends), with `step_id`, `attempt`, `max_attempts`, `provider`,
-  `model`, `error_kind`, `error_type` and the usage of a rejected response, never the error text.
+  retries it) or `failed` (the call ends), with `step_id`, `attempt`, `max_attempts`, `profile`,
+  `provider`, `model`, `error_kind`, `error_type` and the usage of a rejected response, never the error text.
   Before, only a completed call was audited, so failed and retried attempts left no audit record.
   `completed` records keep `step_id` and `usage` and add `attempt`, `provider`, `model` and
   `cache_hit`. See [operations](docs/operations.md#model-call-audit-records).
