@@ -855,6 +855,12 @@ class RunPrincipal(StrictModel):
     permission it requires. Tools read it from ``ToolContext.principal`` (to filter by access
     control, for example). It is kept in memory only: the run's stored state, events and audits
     carry its ``id`` and ``fingerprint``, never its roles or permissions.
+
+    Not covered yet: ``ConversationService`` turns and workflow agent steps do not pass a
+    principal, so their tools run with the agent's ``tool_permissions`` alone. A run recovered
+    after a restart, or driven by another replica, has no principal: it is driven again with no
+    permissions, so its tool calls that need one are refused, until ``resume(...,
+    principal=...)`` passes the principal again.
     """
 
     id: str = Field(min_length=1, description="The principal's id, usually the user's.")
