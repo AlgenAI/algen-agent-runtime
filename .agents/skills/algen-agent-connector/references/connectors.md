@@ -26,7 +26,7 @@ only `ollama` and `local_transformers` are local by default, so mark a local ser
 0.2.0b5 or earlier; `local: false` marks an `ollama` entry on a remote host as cloud). A model reads attached files only when its capabilities say so (`images`, and
 `files` for PDF); a custom `ModelProvider` reports neither by default. A provider adapter returns
 a malformed or cut-off tool call as `InvalidToolCallError` (a retryable `ProviderError`), which the
-Runtime retries and audits as `model.tool_call_invalid`. Since 0.2.0b6 (unreleased)
+Runtime retries and audits as `model.tool_call_invalid`. Since 0.2.0b6
 `providers.<name>.local: true` marks a self-hosted provider (an `openai_compatible` server on the
 deployment's own hardware) as local; `ollama`, `local_transformers` and `mock` are local by
 default. Only local providers load with `network.mode: offline` (docs/operations.md, "Egress gate
@@ -109,7 +109,7 @@ Runtime provides first-class client connectivity through `algen_agent_runtime.mc
 `algen-agent-runtime[mcp]`):
 
 - Supported transports: `stdio` (subprocess execution), `streamable_http` and `sse` (remote).
-- Since 0.2.0b6 (unreleased) a deployment's egress gate is asked before every `streamable_http` or
+- Since 0.2.0b6 a deployment's egress gate is asked before every `streamable_http` or
   `sse` connection and tool call; a refused call raises `EgressDenied` and nothing is sent. With
   `network.mode: offline` such a server loads only on a loopback address or with `local: true`.
 - Server configuration: `MCPStdioServerConfig`, `MCPStreamableHttpServerConfig` and
@@ -154,7 +154,7 @@ Runtime provides first-class client connectivity through `algen_agent_runtime.mc
 Prefer declared `http_tools` in `agent.yaml` (docs/http-tools.md). `auth.type: caller` sends the
 signed-in user's credential from `ToolContext.credentials`. A tool that filters by the user's
 access reads `ToolContext.principal` (roles and permissions the host passed as
-`RunRequest.principal`, since 0.2.0b6, unreleased); declare the permission it needs in
+`RunRequest.principal`, since 0.2.0b6); declare the permission it needs in
 `required_permissions`, so a run that lost its principal cannot call it. For code, use `remote_tool` or an
 equivalent typed adapter backed by `SafeHttpClient` from `algen_agent_runtime.security.network`.
 Configure a fixed endpoint or an allowlisted host (`allowed_hosts`), deny private/internal networks

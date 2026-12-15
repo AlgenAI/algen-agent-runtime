@@ -40,10 +40,12 @@ of each migration after `NNN` (from `0.2.0b3`), and `check_schema(...)` verifies
 
 | From | Migrations to apply | Long locks |
 | --- | --- | --- |
-| `0.1.0a23` | `017` to `023` | `021` and `022` build indexes on the runs table: on a large table create them `CONCURRENTLY` first (below) |
-| `0.2.0b1` | `019` to `023` | as above |
-| `0.2.0b2` | `021` to `023` | as above |
-| `0.2.0b3` | `023` (see [0.2.0b4](#from-020b3-to-020b4)) | none: one nullable column and a partial index on the artifacts table |
+| `0.1.0a23` | `017` to `024` | `021` and `022` build indexes on the runs table: on a large table create them `CONCURRENTLY` first (below) |
+| `0.2.0b1` | `019` to `024` | as above |
+| `0.2.0b2` | `021` to `024` | as above |
+| `0.2.0b3` | `023`, `024` (see [0.2.0b4](#from-020b3-to-020b4)) | none: one nullable column and a partial index on the artifacts table, then one dropped foreign key |
+| `0.2.0b4` | `024` (see [0.2.0b5](#from-020b4-to-020b5)) | none: it drops one foreign key |
+| `0.2.0b5` | none | none |
 
 Each migration, and whether it can stay in place on a rollback, is listed under
 [Upgrades and rollback](operations.md#upgrades-and-rollback).
@@ -248,6 +250,35 @@ Check these before you upgrade:
   1.x promise); check `is_experimental()` before building on them.
 
 The full list is in the changelog's `0.2.0b5` section.
+
+## From `0.2.0b5` to `0.2.0b6`
+
+`0.2.0b6` has no database migrations and no new required setting. Check these before you upgrade:
+
+- **Traccia governance is enforced.** With `telemetry.traccia.governance_enabled: true`, runs,
+  model calls and tool calls that the agent's Traccia policies refuse now fail with
+  `GovernanceDeniedError` (`run.failed`: `reason: governance_denied`); up to `0.2.0b5` nothing was
+  checked. Review each agent's policies in Traccia first. The `traccia` extra needs traccia
+  `0.1.36` or later. Remove a `govern()` wrapper you added around `runtime.run` or a turn.
+- **Readiness and revoked keys.** `/health/ready` reports an OpenAI-compatible provider `down`
+  when it answers 401 or 403, so a deployment with a revoked key now answers 503 (under
+  `runtime.readiness.model_providers: all`, or when it is the only provider).
+- **Traces.** Streamed answers no longer open one `guardrail.<name>` span per check (the model
+  call carries `guardrail.stream.*` counts instead); failed and timed-out runs, and tools that
+  report a failure, have span status `ERROR`. Dashboards and alerts that count guardrail spans or
+  errored runs see different numbers.
+- **Run principals.** A run started with `RunRequest.principal` stores `RunState.principal`, which
+  `0.2.0b5` cannot load. Upgrade every process before your host passes principals.
+- **Offline mode** (`network.mode: offline`) is new and off by default; when you turn it on it
+  refuses, at start, any provider, MCP HTTP server or notification webhook that is not local and
+  any domain plugin not listed in `network.offline_plugins`
+  ([Egress gate and offline mode](operations.md#egress-gate-and-offline-mode)).
+- **Approval display.** A credential-named argument that holds a flag, null or exactly a secret
+  reference (`env://...`) is shown to approvers as it is, and no longer refuses an undeclared
+  approval-gated call.
+
+Rolling back to `0.2.0b5` works on the same database; finish or cancel the runs started with a
+principal first. The full list is in the changelog's `0.2.0b6` section.
 
 ## Rolling back
 

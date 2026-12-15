@@ -13,6 +13,17 @@ host code are listed in the `algen-runtime-host` skill
 
 ## [Unreleased]
 
+## [0.2.0b6] - 2026-12-15
+
+Governance, on-premises control and host gaps. Traccia policies are enforced on every run,
+model call and tool call; a deployment can decide per call whether the Runtime may reach a model
+provider, MCP server or HTTP endpoint (`EgressGate`) and run with `network.mode: offline`; a run
+can act with the signed-in user's permissions (`RunRequest.principal`); every model call attempt
+is audited; a revoked provider key fails readiness and is reported as such; failed runs look failed
+in traces, and streamed answers no longer open a guardrail span per check. Several helpers that
+hosts wrote themselves are now public. No database migrations; read the upgrade notes before
+upgrading a deployment that has Traccia governance on, or before passing run principals.
+
 ### Upgrade notes
 
 - **Fewer guardrail spans for streamed answers** (#164). The checks of streamed text no longer
@@ -47,7 +58,6 @@ host code are listed in the `algen-runtime-host` skill
 - A Traccia `govern()` wrapper around `runtime.run`, `runtime.start` or a conversation turn
   (the workaround in #160): the Runtime checks each run, model call and tool call itself. Keep one
   only around your own code that calls a model outside a Runtime run.
-
 - Imports from the private `algen_agent_runtime.security.network` (fly91-hrms fetches résumé links
   with it): import `create_safe_http_client` and `validate_outbound_url` from
   `algen_agent_runtime.security`. (#156)
@@ -70,12 +80,15 @@ host code are listed in the `algen-runtime-host` skill
   the user's roles and permissions as `RunRequest.principal` (docs/tool-authoring.md, "The user's
   permissions (run principal)").
 
+### Security
+
+- `ToolContext.secrets` is left out of the context's `repr`, like `credentials`.
+
 ### Fixed
 
 - A tool that reports a failure (`failed=True`) now marks its `agent.tool.call` span `ERROR`, as
   one that raises does, and every Runtime span carries `agent.type`, which Traccia's enricher filled
   with `workflow` on spans without it, so the value changed between spans of one run (#164).
-
 - **A run that fails looks failed in its trace** (#168). The `agent.run` span's status is `ERROR`
   when the run ends `failed` or `timed_out`, with the run's masked error as its description; it
   was unset, which Traccia and other exporters report as OK. `agent.run.model_call_failures` counts
@@ -134,14 +147,69 @@ host code are listed in the `algen-runtime-host` skill
   links where the OS refuses them, the Linux release workflow) skip or narrow their check on
   Windows with the reason. Assertions on Linux and macOS are unchanged.
 
-### Documentation
-
-- The subprocess sandbox's resource limits, launcher and process-group kill are POSIX-only; the
-  [operations guide](docs/operations.md#subprocess-and-mcp-stdio-sandboxing) and the README now
-  say what applies on Windows.
-
 ### Added
 
+- `ProviderHealthCheck(healthy, reason)` and `OpenAICompatibleProvider.health_check()`: a probe
+  that says why a provider is down (`authentication`, `authorization`, `unavailable`,
+  `unreachable`). Readiness uses a provider's `health_check()` when it has one and reports its
+  reason. (#163)
+- `run.failed` carries `error_kind` and `retryable` when a model provider error ended the run, and
+  `reason: provider_credentials_rejected` when the provider rejected the credentials;
+  `RUN_FAILURE_MESSAGES` has a user-safe text for it. `rejects_credentials()`,
+  `provider_error_of()` and `CREDENTIALS_REJECTED_REASON` in `algen_agent_runtime.exceptions.errors`.
+  (#163)
+- A once-per-incident signal: the counter `algen_agent_runtime.model.provider.credentials_rejected`
+  (`provider`, `error_kind`) and the log lines `model_provider_credentials_rejected` (warning) and
+  `model_provider_credentials_accepted` (info), emitted when a provider starts rejecting its
+  credentials and when a call succeeds again; the alert rule `AlgenRuntimeModelCredentialsRejected`
+  (`page`). (#163)
+- `CallGovernor` (`algen_agent_runtime.governance`), `GovernedModelCall`, `ModelCallGrant` and
+  `build_container(call_governor=...)`: an external policy service asked before every run drive,
+  model call and tool call; Traccia's is built from `governance_enabled`. Also
+  `ModelRouter(governor=...)`, `ToolExecutor(governor=...)` and `AgentRuntime(call_governor=...)`
+  for hosts that build these themselves.
+- `GovernanceDeniedError` (a `PolicyDeniedError`) with `code` `governance.blocked`,
+  `governance.approval_pending`, `governance.reshape_refused` or `governance.unavailable`;
+  `run.failed` carries `reason: governance_denied` and the `code`.
+- `create_app(..., workflow_agent_runner=...)` and `WorkflowService(..., agent_runner=...)`: the
+  runner answers the agent steps of every workflow run the service starts, resumes or recovers,
+  for a deterministic or offline mode. (#156)
+- `algen-agent-runtime artifacts backfill-owners --tenant T --from-metadata KEY [--dry-run]
+  [--batch-size N]` and `backfill_artifact_owners(store, tenant_id, key, ...)` /
+  `OwnerAssignment` in `algen_agent_runtime.artifacts`: give artifacts stored before 0.2.0b4 (no
+  owner, no run) the owner a metadata key names, audited as `artifact.owner_assigned`. The memory,
+  PostgreSQL and S3 stores implement `assign_owners_from_metadata`. (#156)
+- `MESSAGE_STORED_EVENT_TYPES` and `MESSAGE_SETTLED_EVENT_TYPES` in
+  `algen_agent_runtime.events.contracts`. (#156)
+- `algen_agent_runtime.security` exports `create_safe_http_client`, `validate_outbound_url`,
+  `AesGcmCipher`, `DecryptionError`, `SecretCipher` and `generate_key`;
+  `AesGcmCipher.needs_rotation(sealed)` says whether a value was sealed with an older key. (#156)
+- `local` on a provider entry marks it as local (`true`) or cloud (`false`) for the
+  `local_first` and `cloud_first` routing preferences. Only `ollama` and `local_transformers`
+  counted as local, so a local server behind `openai_compatible` (llama.cpp, vLLM, LM Studio) was
+  ranked as a cloud provider. Unset keeps each type's default. See
+  [providers](docs/providers.md#local-and-cloud-providers).
+- An egress gate: `build_container(egress_gate=...)` takes an `EgressGate`
+  (`algen_agent_runtime.security`) whose `check(EgressRequest)` is awaited before every model
+  provider call (`generate`, `stream`, embeddings through `ModelRouter.embedding_provider`), every
+  MCP HTTP or SSE connection and tool call, and every `core.http` and `http_tools` request. The
+  request names the kind, registration, host, model, tenant, user, run and purpose, never content.
+  `EgressDenied` refuses; any other exception refuses too (code `egress.gate_error`). Nothing is
+  sent for a refused call, a refused model candidate falls back to the next one, and each refusal
+  is audited as `egress.denied`. `EgressGuard` wires one gate into a `ModelRouter`,
+  `MCPClientManager`, `http_tool` or `http_api_tool` built by hand; `container.egress` exposes it.
+- `network.mode: offline` (default `online`): loading settings fails while a model provider, MCP
+  HTTP server or `workflow_notifications` webhook is not local (`local: true` marks a webhook), or
+  an agent's domain plugin is not listed in `network.offline_plugins`, since the Runtime cannot
+  see a plugin's own connections; `ModelRouter.register_provider` and `MCPClientManager` refuse a
+  provider or server that is not local with `ConfigurationError`, and any model, MCP or HTTP tool
+  call whose destination is not local is refused at call time (`egress.offline`). Tools the host
+  adds, `remote_tool`, `HTTPModelService`, MCP OAuth and OIDC requests are not checked; keep a
+  network-level egress policy as well.
+- `providers.<name>.local` marks a self-hosted provider as local (for example an
+  `openai_compatible` server on the deployment's own hardware); a hosted type needs its own
+  `base_url` to be marked local. MCP `streamable_http` and `sse` servers take `local: true`; one on
+  a loopback address is local without it.
 - Every model call attempt is audited as `model.call`: a failed attempt as `retried` (the run
   retries it) or `failed` (the call ends), with `step_id`, `attempt`, `max_attempts`, `profile`,
   `provider`, `model`, `error_kind`, `error_type` and the usage of a rejected response, never the error text.
@@ -163,10 +231,15 @@ host code are listed in the `algen-runtime-host` skill
 
 - Providers of type `mock` count as local (`is_local`), like `ollama` and `local_transformers`, so
   `routing_preference: local_first` and `cloud_first` rank them as local.
+- The locked dependencies (`requirements/*.txt`, which the service image and CI install) move to
+  FastAPI 0.165, httpx 0.29, Pydantic 2.14.4, uvicorn 0.55, redis-py 8.2, certifi 2026.11.20 and
+  their current patch releases. The package's own dependency ranges are unchanged.
 
-### Security
+### Documentation
 
-- `ToolContext.secrets` is left out of the context's `repr`, like `credentials`.
+- The subprocess sandbox's resource limits, launcher and process-group kill are POSIX-only; the
+  [operations guide](docs/operations.md#subprocess-and-mcp-stdio-sandboxing) and the README now
+  say what applies on Windows.
 
 ## [0.2.0b5] - 2026-11-16
 
@@ -1184,7 +1257,10 @@ only fixes and additive changes. Read the upgrade notes first; migrations 017 an
 
 The `0.1` pre-releases (`0.1.0a1` to `0.1.0a23`) are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
-[Unreleased]: https://github.com/AlgenAI/algen-agent-runtime/compare/v0.2.0b3...HEAD
+[Unreleased]: https://github.com/AlgenAI/algen-agent-runtime/compare/v0.2.0b6...HEAD
+[0.2.0b6]: https://github.com/AlgenAI/algen-agent-runtime/compare/v0.2.0b5...v0.2.0b6
+[0.2.0b5]: https://github.com/AlgenAI/algen-agent-runtime/compare/v0.2.0b4...v0.2.0b5
+[0.2.0b4]: https://github.com/AlgenAI/algen-agent-runtime/compare/v0.2.0b3...v0.2.0b4
 [0.2.0b3]: https://github.com/AlgenAI/algen-agent-runtime/compare/v0.2.0b2...v0.2.0b3
 [0.2.0b2]: https://github.com/AlgenAI/algen-agent-runtime/compare/v0.2.0b1...v0.2.0b2
 [0.2.0b1]: https://github.com/AlgenAI/algen-agent-runtime/compare/v0.1.0a23...v0.2.0b1

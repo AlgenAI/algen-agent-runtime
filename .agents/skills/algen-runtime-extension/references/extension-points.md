@@ -232,7 +232,7 @@ raise. Blocking I/O belongs off the event loop.
 
 ## Egress gate
 
-Since 0.2.0b6 (unreleased) a deployment that decides per tenant, user or destination whether a
+Since 0.2.0b6 a deployment that decides per tenant, user or destination whether a
 call may leave the machine implements `EgressGate` (`algen_agent_runtime.security`): `async def
 check(self, request: EgressRequest) -> None`, raising `EgressDenied` to refuse. Pass it to
 `build_container(egress_gate=...)`. It is awaited before every model provider call (`generate`,

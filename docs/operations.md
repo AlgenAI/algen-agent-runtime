@@ -3043,7 +3043,7 @@ environment)` from `algen_agent_runtime.security.outbound`, then
 
 ### Egress gate and offline mode
 
-Since 0.2.0b6 (unreleased) a host can decide, call by call, whether the Runtime may reach a model
+Since 0.2.0b6 a host can decide, call by call, whether the Runtime may reach a model
 provider, an MCP HTTP server or an HTTP endpoint. Pass an `EgressGate` to
 `build_container(egress_gate=...)`; the Runtime awaits its `check(request)` before:
 

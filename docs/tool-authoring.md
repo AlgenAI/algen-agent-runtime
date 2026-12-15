@@ -282,7 +282,7 @@ async def my_open_tickets(context: ToolContext) -> list[Ticket]:
   [HTTP API tools](http-tools.md#calling-the-api-as-the-signed-in-user).
 - A call that carries credentials is never served from, or stored in, the tool-result cache.
 - `ToolContext.secrets` is different: static deployment configuration, the same for every run.
-  Since 0.2.0b6 (unreleased) its values are left out of the context's `repr` too.
+  Since 0.2.0b6 its values are left out of the context's `repr` too.
 - Raise `ToolNotAttemptedError` (from `algen_agent_runtime.exceptions`, a `ToolExecutionError`)
   when a tool refuses a call before contacting anything, as above. The ledger then records the
   call `failed`, not `indeterminate`, even for a write, so it needs no reconciliation and runs
@@ -295,7 +295,7 @@ async def my_open_tickets(context: ToolContext) -> list[Ticket]:
 
 ## The user's permissions (run principal)
 
-Since 0.2.0b6 (unreleased) a run can act with the signed-in user's permissions, not only the
+Since 0.2.0b6 a run can act with the signed-in user's permissions, not only the
 agent's. The host passes who the user is and what they may do as `RunRequest.principal`:
 
 ```python
