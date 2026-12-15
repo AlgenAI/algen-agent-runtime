@@ -384,12 +384,17 @@ class ToolExecutor:
             # see: it is never served from, or stored in, a cache shared beyond the call.
             and not context.credentials
         )
+        authorization = ",".join(sorted(context.permissions))
+        if context.principal is not None:
+            # A result may depend on who asked, not only on what they may call (a tool that
+            # filters by the principal's access): it is kept per principal at every scope.
+            authorization += f";principal={context.principal.id}:{context.principal.fingerprint}"
         cache_context = CacheContext(
             tenant_id=context.tenant_id,
             user_id=context.user_id,
             session_id=context.session_id,
             run_id=context.run_id,
-            authorization_fingerprint=",".join(sorted(context.permissions)),
+            authorization_fingerprint=authorization,
         )
         cache_material: dict[str, Any] = {
             "tool": definition.name,

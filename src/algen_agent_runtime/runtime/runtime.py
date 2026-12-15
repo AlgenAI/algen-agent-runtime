@@ -162,6 +162,7 @@ from algen_agent_runtime.security.redaction import (
     undeclared_sensitive_parameters,
 )
 from algen_agent_runtime.tools.ask_user import (
+    ASK_USER_PERMISSION,
     ASK_USER_TOOL,
     MAX_ANSWER_CHARS,
     ask_user_tool,
@@ -206,6 +207,7 @@ from algen_agent_runtime.types.contracts import (
     ModelResponse,
     RetrievalScreening,
     Role,
+    RunPrincipal,
     RunRequest,
     RunResult,
     RunState,
@@ -235,6 +237,11 @@ from algen_agent_runtime.verification.verifiers import VerificationService
 # Run statuses whose agent.run span is marked ERROR: the run failed, rather than being cancelled
 # by someone or pausing.
 _FAILED_RUN_STATUSES = frozenset({RunStatus.FAILED, RunStatus.TIMED_OUT})
+
+#: Permissions that reach only the run's own state: a run's principal does not narrow them.
+RUN_SCOPED_PERMISSIONS = frozenset(
+    {CONTEXT_READ_PERMISSION, WORKING_STATE_PERMISSION, SKILL_LOAD_PERMISSION, ASK_USER_PERMISSION}
+)
 
 # The limits budget.on_limit: summarize answers at; response_chars and events are not budgets
 # an answer can be made within.
@@ -569,6 +576,10 @@ class AgentRuntime:
         # The caller's credentials for each run while it executes, by run id. Memory only: set
         # when a drive is scheduled, removed when the run pauses or ends and when its drive ends.
         self._credentials: dict[str, Mapping[str, str]] = {}
+        # Who each run acts for (RunRequest.principal), by run id. Memory only: set when the run
+        # starts or resume passes it, removed when the run ends. Its state keeps only the id and
+        # fingerprint, so another process runs its tools with no permissions until resumed.
+        self._principals: dict[str, RunPrincipal] = {}
         # Steering messages for runs executing in this process, by run id, until the run's next
         # transition checkpoints them into RunState.pending_steering.
         self._steering: dict[str, list[SteeringMessage]] = {}
@@ -655,6 +666,10 @@ class AgentRuntime:
         credentials = read_only_credentials(credentials)
         if not self._accepting_runs:
             raise ConflictError("runtime is draining and is not accepting new runs")
+        principal = request.principal
+        if principal is not None:
+            # Held in memory below; the stored request never carries it.
+            request = request.model_copy(update={"principal": None})
         agent = self.agents.get(request.agent, request.agent_version)
         self._validate_context_policy(agent)
         if request.session_id and not await self._claim_session(
@@ -668,13 +683,21 @@ class AgentRuntime:
             "agent_key": agent.key,
             # Only whether there were credentials, never their values: recovery asks again.
             "caller_credentials": bool(credentials),
+            # Only the principal's id and fingerprint, never its roles or permissions.
+            "principal": principal.reference() if principal is not None else None,
             "deadline": utc_now()
             + timedelta(seconds=min(timeout, agent.budget.max_latency_seconds)),
         }
         if request.session_id:
             state_values["session_id"] = request.session_id
         state = RunState(**state_values)
-        await self.runs.create(state)
+        if principal is not None:
+            self._principals[state.id] = principal
+        try:
+            await self.runs.create(state)
+        except BaseException:
+            self._principals.pop(state.id, None)
+            raise
         await self._emit(state, "run.started", {"agent": agent.key})
         await self._schedule(state.id, request.tenant_id, credentials)
         return state
@@ -836,9 +859,15 @@ class AgentRuntime:
         *,
         credentials: Mapping[str, str] | None = None,
         decided_by: str | None = None,
+        principal: RunPrincipal | None = None,
     ) -> RunState:
         """Answer a paused run's approval or clarification, or give a run awaiting credentials
         its caller's credentials, and continue it.
+
+        ``principal`` is who the run acts for (see ``RunRequest.principal``). This process keeps
+        the one the run started with until the run ends; pass it again when resuming in another
+        process or after a restart, or the run's tools have no permissions. It must have the id
+        the run started with; its roles and permissions may have changed.
 
         The resumed run sees only the ``credentials`` passed here; none from before the pause.
         An approval decision records ``decided_by`` (the approver's user id; the HTTP route passes
@@ -854,7 +883,12 @@ class AgentRuntime:
         """
         credentials = read_only_credentials(credentials)
         state = await self._resume(
-            run_id, tenant_id, payload, credentials=credentials, decided_by=decided_by
+            run_id,
+            tenant_id,
+            payload,
+            credentials=credentials,
+            decided_by=decided_by,
+            principal=principal,
         )
         await self._wake_waiting_parent(state, credentials)
         return state
@@ -867,9 +901,11 @@ class AgentRuntime:
         *,
         credentials: Mapping[str, str],
         decided_by: str | None,
+        principal: RunPrincipal | None = None,
     ) -> RunState:
         await self._await_paused_drive(run_id)
         state = await self._require_state(run_id, tenant_id)
+        self._adopt_principal(state, principal)
         pause = state.pause_payload or {}
         child_run_id = pause.get("child_run_id") if state.status in _DELEGATED_PAUSES else None
         # Checkpointed by the transition below: whether this drive has caller credentials.
@@ -1452,6 +1488,36 @@ class AgentRuntime:
                 # drive has replaced this one in _tasks if it installed credentials of its own.
                 self._credentials.pop(run_id, None)
                 return
+
+    def _adopt_principal(self, state: RunState, principal: RunPrincipal | None) -> None:
+        """Hold ``principal`` for the run (checkpointed by its next transition)."""
+        if principal is None:
+            return
+        if state.principal is not None and state.principal.id != principal.id:
+            raise PolicyDeniedError("the principal is not the one the run acts for")
+        self._principals[state.id] = principal
+        state.principal = principal.reference()
+
+    def _tool_principal(self, state: RunState) -> RunPrincipal | None:
+        """Who the run's tools act for: the principal this process holds for it, or, when the
+        run has one this process does not hold (a restart, another replica), the same id with
+        no roles and no permissions."""
+        principal = self._principals.get(state.id)
+        if principal is None and state.principal is not None:
+            return RunPrincipal(id=state.principal.id, permissions=frozenset())
+        return principal
+
+    def _tool_permissions(self, state: RunState, agent: AgentDefinition) -> frozenset[str]:
+        """The agent's tool permissions, narrowed to its principal's when the run has one.
+
+        The permissions that reach only the run's own state (reading its offloaded context,
+        writing its working state, loading the agent's skills, asking the same user) are the
+        agent's alone.
+        """
+        principal = self._tool_principal(state)
+        if principal is None:
+            return agent.tool_permissions
+        return agent.tool_permissions & (principal.permissions | RUN_SCOPED_PERMISSIONS)
 
     def _run_credentials(self, run_id: str) -> Mapping[str, str]:
         """The credentials the run's current drive was given, or none."""
@@ -3422,7 +3488,7 @@ class AgentRuntime:
         self, state: RunState, agent: AgentDefinition, action: PlannedAction, tool: Tool
     ) -> None:
         """Pause the run for the user's answer to a ``core.ask_user`` call."""
-        missing = tool.definition.required_permissions - agent.tool_permissions
+        missing = tool.definition.required_permissions - self._tool_permissions(state, agent)
         if missing:
             await self._tool_call_failed(
                 state,
@@ -3550,9 +3616,10 @@ class AgentRuntime:
                 step_id=action.id,
                 tenant_id=state.request.tenant_id,
                 user_id=state.request.user_id,
-                permissions=agent.tool_permissions,
+                permissions=self._tool_permissions(state, agent),
                 idempotency_key=f"{state.id}:{call_id}",
                 session_id=state.request.session_id,
+                principal=self._tool_principal(state),
             )
             # The after_tool policies and output checks the first call's result went through.
             value = await self.tool_executor._checked_output(
@@ -3983,11 +4050,12 @@ class AgentRuntime:
             step_id=action.id,
             tenant_id=state.request.tenant_id,
             user_id=state.request.user_id,
-            permissions=agent.tool_permissions,
+            permissions=self._tool_permissions(state, agent),
             idempotency_key=f"{state.id}:{call_id}",
             session_id=state.request.session_id,
             attachments=state.request.attachments,
             credentials=self._run_credentials(state.id),
+            principal=self._tool_principal(state),
         )
         context._note_sink = self._tool_note_sink(state, action, tool.definition.name)
         if state.request.attachments and self.artifacts is not None:
@@ -4980,6 +5048,9 @@ class AgentRuntime:
             # A paused run gets fresh credentials on resume; an ended run needs none.
             self._credentials.pop(state.id, None)
             self._streamed_steps.pop(state.id, None)
+        if target in TERMINAL_STATUSES:
+            # A paused run keeps its principal for a resume in this process.
+            self._principals.pop(state.id, None)
         if target in TERMINAL_STATUSES:
             self._event_overflow.discard(state.id)
         if target in TERMINAL_STATUSES and state.pending_steering:

@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from algen_agent_runtime.tools.contracts import Idempotency, SideEffect, Tool, ToolContext
+from algen_agent_runtime.types.contracts import RunPrincipal
 
 WRITE_EFFECTS = frozenset({SideEffect.WRITE, SideEffect.EXTERNAL, SideEffect.DESTRUCTIVE})
 
@@ -22,12 +23,15 @@ def fake_tool_context(
     idempotency_key: str | None = None,
     secrets: Mapping[str, str] | None = None,
     credentials: Mapping[str, str] | None = None,
+    principal: RunPrincipal | None = None,
 ) -> ToolContext:
     """A :class:`ToolContext` for calling a tool directly in a test.
 
     With ``tool`` and no ``permissions``, the context holds exactly the permissions the tool
     requires. Each call gets a fresh idempotency key unless one is given. ``credentials`` stand
     for the caller's, as a host passes them to ``Runtime.run``; the tool sees a read-only copy.
+    ``principal`` is the run's (``RunRequest.principal``), as ``ToolContext.principal``; the
+    context's permissions are not narrowed to it here.
     """
     granted = (
         frozenset(permissions)
@@ -43,6 +47,7 @@ def fake_tool_context(
         idempotency_key=idempotency_key or f"{run_id}:{uuid.uuid4().hex}",
         secrets=dict(secrets or {}),
         credentials=credentials or {},
+        principal=principal,
     )
 
 

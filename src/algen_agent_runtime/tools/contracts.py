@@ -28,6 +28,7 @@ from algen_agent_runtime.types.contracts import (
     Artifact,
     RetryPolicy,
     RunAttachment,
+    RunPrincipal,
     utc_now,
 )
 from algen_agent_runtime.types.contracts import ToolApproval as ToolApproval
@@ -295,6 +296,11 @@ class ToolContext(BaseModel):
     ``resume``. They are a read-only copy kept in memory only: left out of ``repr``,
     ``model_dump``, equality and hashing, and never written to run state, events, audits or spans.
     A run resumed without credentials, or recovered after a restart, has none.
+
+    ``principal`` is who the run acts for (``RunRequest.principal``), for a tool that filters by
+    the user's access; ``permissions`` already holds only what both the agent and the principal
+    may do. It is read-only and, like ``credentials``, left out of ``repr`` and ``model_dump``.
+    ``secrets`` are left out of ``repr`` too.
     """
 
     # Validation errors never echo their input: it may hold secrets or credentials.
@@ -312,10 +318,11 @@ class ToolContext(BaseModel):
     # The files the run was given (RunRequest.attachments), by reference; read them with
     # read_attachment.
     attachments: tuple[RunAttachment, ...] = ()
-    secrets: Mapping[str, str] = Field(default_factory=dict)
+    secrets: Mapping[str, str] = Field(default_factory=dict, repr=False)
     credentials: Mapping[str, str] = Field(
         default_factory=lambda: _NO_CREDENTIALS, repr=False, exclude=True
     )
+    principal: RunPrincipal | None = Field(default=None, repr=False, exclude=True)
     # Where emit_note sends notes: set by the Runtime for a call inside a run.
     _note_sink: NoteSink | None = PrivateAttr(default=None)
     # Loads one of the run's attachments from the Runtime's artifact store, for the tenant.

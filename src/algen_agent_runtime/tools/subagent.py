@@ -249,6 +249,8 @@ def subagent_tool(runtime: Runtime, max_depth: int = 3, max_descendants: int = 6
                     _ROOT_KEY: root,
                     _FLOOR_KEY: json.dumps(_floor(parent_agent), sort_keys=True),
                 },
+                # The child acts for the same principal, with no more than it may do.
+                principal=context.principal,
             ),
             # The child acts for the same caller: it gets the parent's credentials, in memory,
             # until it pauses or ends.

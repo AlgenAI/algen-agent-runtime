@@ -32,6 +32,10 @@ host code are listed in the `algen-runtime-host` skill
   ran. Check the agent's policies in Traccia before upgrading a governed deployment.
   `governance_agent_id`, when set, is also the Traccia agent id on the run's spans, and
   `governance_fail_open` is sent to Traccia as `policy_fail_mode` (`open` / `closed`).
+- **Run principals and rolling upgrades.** A run started with `RunRequest.principal` checkpoints
+  `RunState.principal`, which 0.2.0b5 replicas cannot load. Finish a rolling upgrade before hosts
+  pass principals. Conversation turns and workflow agent steps do not take a principal yet: their
+  tools still run with the agent's permissions alone.
 
 ### You can now remove
 
@@ -62,6 +66,9 @@ host code are listed in the `algen-runtime-host` skill
   leave the machine**, and host checks that refuse cloud providers in an air-gapped deployment:
   pass an `EgressGate` to `build_container(egress_gate=...)` and set `network.mode: offline`
   (docs/operations.md, "Egress gate and offline mode").
+- **Per-user agent copies or tool wrappers that re-check the signed-in user's permissions**: pass
+  the user's roles and permissions as `RunRequest.principal` (docs/tool-authoring.md, "The user's
+  permissions (run principal)").
 
 ### Fixed
 
@@ -135,46 +142,31 @@ host code are listed in the `algen-runtime-host` skill
 
 ### Added
 
-- `local` on a provider entry marks it as local (`true`) or cloud (`false`) for the
-  `local_first` and `cloud_first` routing preferences. Only `ollama` and `local_transformers`
-  counted as local, so a local server behind `openai_compatible` (llama.cpp, vLLM, LM Studio) was
-  ranked as a cloud provider. Unset keeps each type's default. See
-  [providers](docs/providers.md#local-and-cloud-providers).
-- An egress gate: `build_container(egress_gate=...)` takes an `EgressGate`
-  (`algen_agent_runtime.security`) whose `check(EgressRequest)` is awaited before every model
-  provider call (`generate`, `stream`, embeddings through `ModelRouter.embedding_provider`), every
-  MCP HTTP or SSE connection and tool call, and every `core.http` and `http_tools` request. The
-  request names the kind, registration, host, model, tenant, user, run and purpose, never content.
-  `EgressDenied` refuses; any other exception refuses too (code `egress.gate_error`). Nothing is
-  sent for a refused call, a refused model candidate falls back to the next one, and each refusal
-  is audited as `egress.denied`. `EgressGuard` wires one gate into a `ModelRouter`,
-  `MCPClientManager`, `http_tool` or `http_api_tool` built by hand; `container.egress` exposes it.
-- `network.mode: offline` (default `online`): loading settings fails while a model provider, MCP
-  HTTP server or `workflow_notifications` webhook is not local (`local: true` marks a webhook), or
-  an agent's domain plugin is not listed in `network.offline_plugins`, since the Runtime cannot
-  see a plugin's own connections; `ModelRouter.register_provider` and `MCPClientManager` refuse a
-  provider or server that is not local with `ConfigurationError`, and any model, MCP or HTTP tool
-  call whose destination is not local is refused at call time (`egress.offline`). Tools the host
-  adds, `remote_tool`, `HTTPModelService`, MCP OAuth and OIDC requests are not checked; keep a
-  network-level egress policy as well.
-- `providers.<name>.local` marks a self-hosted provider as local (for example an
-  `openai_compatible` server on the deployment's own hardware); a hosted type needs its own
-  `base_url` to be marked local. MCP `streamable_http` and `sse` servers take `local: true`; one on
-  a loopback address is local without it.
-
-### Changed
-
-- Providers of type `mock` count as local (`is_local`), like `ollama` and `local_transformers`, so
-  `routing_preference: local_first` and `cloud_first` rank them as local.
-
-### Added
-
 - Every model call attempt is audited as `model.call`: a failed attempt as `retried` (the run
   retries it) or `failed` (the call ends), with `step_id`, `attempt`, `max_attempts`, `profile`,
   `provider`, `model`, `error_kind`, `error_type` and the usage of a rejected response, never the error text.
   Before, only a completed call was audited, so failed and retried attempts left no audit record.
   `completed` records keep `step_id` and `usage` and add `attempt`, `provider`, `model` and
   `cache_hit`. See [operations](docs/operations.md#model-call-audit-records).
+- `RunRequest.principal` (`RunPrincipal`: `id`, `roles`, `permissions`): a run acts with the
+  signed-in user's permissions. A tool runs only when both the agent's `tool_permissions` and the
+  principal's `permissions` allow it (`context.read`, `context.write`, `skills.read` and
+  `user.ask` stay the agent's). Tools read it from `ToolContext.principal`. It is held in memory;
+  the run's state keeps only its id and fingerprint (`RunState.principal`), and a process that
+  does not hold it runs the run's tools without permissions until `resume(..., principal=...)`
+  passes it again. `core.subagent` passes it to the child run; cached tool results are kept per
+  principal. Without a principal nothing changes. A run started with a principal checkpoints
+  `RunState.principal`, which 0.2.0b5 replicas cannot load: finish a rolling upgrade before hosts
+  pass principals.
+
+### Changed
+
+- Providers of type `mock` count as local (`is_local`), like `ollama` and `local_transformers`, so
+  `routing_preference: local_first` and `cloud_first` rank them as local.
+
+### Security
+
+- `ToolContext.secrets` is left out of the context's `repr`, like `credentials`.
 
 ## [0.2.0b5] - 2026-11-16
 
