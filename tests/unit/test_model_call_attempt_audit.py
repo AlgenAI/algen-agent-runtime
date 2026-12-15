@@ -186,3 +186,30 @@ async def test_an_attempt_names_the_profile_the_router_called_not_none() -> None
     assert retried.resource_id == "mock/deterministic"
     assert retried.metadata["profile"] == "local"
     assert retried.metadata["provider"] == "mock"
+
+
+async def test_an_attempt_with_no_named_model_names_the_profile() -> None:
+    # No profile names a provider and model, so no model is called: the failed record names
+    # the profile rather than "None/None".
+    provider = _Flaky([])
+    runtime = make_runtime(
+        provider,
+        make_agent(
+            default_model=ModelProfile(name="any-chat"),
+            retry_policy=RetryPolicy(max_attempts=2, initial_backoff_seconds=0),
+        ),
+    )
+    router = ModelRouter()
+    router.register_provider(provider)
+    runtime.router = router
+
+    result = await _run(runtime)
+
+    assert result.status == RunStatus.FAILED
+    (failed,) = await _model_calls(runtime)
+    assert failed.outcome == "failed"
+    assert failed.resource_id == "profile:any-chat"
+    assert failed.metadata["profile"] == "any-chat"
+    assert failed.metadata["provider"] is None
+    assert failed.metadata["model"] is None
+    assert "None" not in failed.resource_id
