@@ -75,6 +75,22 @@ Every change is a `ConversationEvent` with a per-conversation `sequence`:
 `undelivered`, and with `conversation_streaming.tool_steps: true` tool calls add
 `agent.tool.started` / `agent.tool.completed`.
 
+**Which events mean a message was stored** (since 0.2.0b6). A UI that shows the stored messages
+reloads them after `MESSAGE_STORED_EVENT_TYPES`: the user's message was accepted
+(`conversation.message.accepted`) or an assistant message settled. `MESSAGE_SETTLED_EVENT_TYPES` is
+the second part alone: the turn ended (`completed`, `failed`, `cancelled`, `expired`) or paused for an
+approval, input or credentials. Both are in `algen_agent_runtime.events.contracts`, beside
+`RUN_END_EVENT_TYPES`; use them instead of a list of your own, which falls behind when a status is
+added (`awaiting_credentials` was, in 0.2.0b3). Deltas are not stored and are not in either set.
+
+```python
+from algen_agent_runtime.events.contracts import MESSAGE_STORED_EVENT_TYPES
+
+async for event in service.events.subscribe(conversation.id, after=last_sequence_shown):
+    if event.type in MESSAGE_STORED_EVENT_TYPES:
+        messages = await service.messages(conversation.id, tenant_id)  # redraw the thread
+```
+
 ```python
 async for event in service.events.subscribe(conversation.id, after=last_sequence_shown):
     last_sequence_shown = event.sequence

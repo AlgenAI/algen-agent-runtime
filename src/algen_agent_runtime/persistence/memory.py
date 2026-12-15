@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from copy import deepcopy
 
+from algen_agent_runtime.artifacts.ownership import OwnerAssignment, owner_from_metadata
 from algen_agent_runtime.exceptions.errors import ConflictError, RunConflictError
 from algen_agent_runtime.persistence.quotas import ResourceUsage, StorageQuotas
 from algen_agent_runtime.types.contracts import (
@@ -289,6 +290,27 @@ class InMemoryArtifactStore:
                 return False
             del self._artifacts[artifact_id]
             return True
+
+    async def assign_owners_from_metadata(
+        self, tenant_id: str, metadata_key: str, *, dry_run: bool = False, limit: int = 1000
+    ) -> tuple[OwnerAssignment, ...]:
+        """See :func:`algen_agent_runtime.artifacts.backfill_artifact_owners`."""
+        async with self._lock:
+            found: list[OwnerAssignment] = []
+            for artifact in sorted(self._artifacts.values(), key=lambda a: (a.created_at, a.id)):
+                if len(found) >= limit:
+                    break
+                if artifact.tenant_id != tenant_id or artifact.user_id or artifact.run_id:
+                    continue
+                owner = owner_from_metadata(artifact.metadata, metadata_key)
+                if owner is None:
+                    continue
+                found.append(OwnerAssignment(artifact.id, tenant_id, owner))
+                if not dry_run:
+                    self._artifacts[artifact.id] = artifact.model_copy(
+                        update={"user_id": owner}, deep=True
+                    )
+            return tuple(found)
 
     async def purge_expired(self, *, limit: int = 1000) -> int:
         now = utc_now()

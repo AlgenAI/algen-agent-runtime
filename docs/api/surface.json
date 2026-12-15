@@ -1457,8 +1457,14 @@
      "scan": "(self, artifact: 'Artifact') -> 'ArtifactScanResult'"
     }
    },
+   "OwnerAssignment": {
+    "class": "(artifact_id: 'str', tenant_id: 'str', user_id: 'str') -> None"
+   },
    "artifact_owned_by": {
     "function": "(artifact: 'Artifact | ArtifactDescriptor', user_id: 'str', *, run_user_id: 'str | None' = None) -> 'bool'"
+   },
+   "backfill_artifact_owners": {
+    "function": "(store: 'Any', tenant_id: 'str', metadata_key: 'str', *, dry_run: 'bool' = False, limit: 'int' = 1000, audits: 'Any' = None, actor_id: 'str' = 'system') -> 'tuple[OwnerAssignment, ...]'"
    },
    "list_user_artifacts": {
     "function": "(store: 'Any', tenant_id: 'str', user_id: 'str', *, run_id: 'str | None' = None, status: 'ArtifactStatus | None' = None, limit: 'int' = 100) -> 'Sequence[ArtifactDescriptor]'"
@@ -2716,14 +2722,38 @@
    }
   },
   "algen_agent_runtime.security": {
+   "AesGcmCipher": {
+    "class": "(keys: 'Sequence[bytes]') -> 'None'",
+    "methods": {
+     "decrypt": "(self, ciphertext: 'str', associated_data: 'bytes') -> 'bytes'",
+     "encrypt": "(self, plaintext: 'bytes', associated_data: 'bytes') -> 'str'",
+     "from_references": "(…)",
+     "needs_rotation": "(self, ciphertext: 'str') -> 'bool'"
+    }
+   },
+   "DecryptionError": {
+    "class": "(…)"
+   },
    "PII_ENTITIES": {
     "value": "tuple"
    },
    "SECRET_TOKEN_PATTERNS": {
     "value": "tuple"
    },
+   "SecretCipher": {
+    "protocol": {
+     "decrypt": "(self, ciphertext: 'str', associated_data: 'bytes') -> 'bytes'",
+     "encrypt": "(self, plaintext: 'bytes', associated_data: 'bytes') -> 'str'"
+    }
+   },
+   "create_safe_http_client": {
+    "function": "(allowed_hosts: 'tuple[str, ...]' = (), allow_private_networks: 'bool' = False, dns_resolver: 'DNSResolver | None' = None, timeout: 'float | httpx.Timeout | None' = 30.0, follow_redirects: 'bool' = False, transport: 'httpx.AsyncBaseTransport | None' = None, *, outbound: 'OutboundNetwork | None' = None, **client_kwargs: 'Any') -> 'httpx.AsyncClient'"
+   },
    "fold_text": {
     "function": "(text: 'str') -> 'str'"
+   },
+   "generate_key": {
+    "function": "() -> 'str'"
    },
    "hidden_value_marker": {
     "function": "(value: 'Any') -> 'str'"
@@ -2751,6 +2781,9 @@
    },
    "undeclared_sensitive_parameters": {
     "function": "(arguments: 'Mapping[str, Any]', schema: 'Any') -> 'list[str]'"
+   },
+   "validate_outbound_url": {
+    "function": "(url: 'str', allowed_hosts: 'tuple[str, ...]' = (), allow_private_networks: 'bool' = False, resolver: 'DNSResolver | None' = None) -> 'list[str]'"
    }
   },
   "algen_agent_runtime.semantics": {

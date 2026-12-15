@@ -114,6 +114,15 @@ class AesGcmCipher:
         sealed = self._ciphers[self._primary].encrypt(nonce, plaintext, associated_data)
         return f"{_FORMAT}.{self._primary}.{_b64(nonce + sealed)}"
 
+    def needs_rotation(self, ciphertext: str) -> bool:
+        """Whether ``ciphertext`` was sealed with a key other than the current (first) one, so
+        a host that rotates keys re-seals it after reading it. Since 0.2.0b6."""
+        version, _, rest = ciphertext.partition(".")
+        key_id = rest.partition(".")[0]
+        if version != _FORMAT or not key_id:
+            raise DecryptionError("stored secret has an unknown format")
+        return key_id != self._primary
+
     def decrypt(self, ciphertext: str, associated_data: bytes) -> bytes:
         try:
             version, key_id, body = ciphertext.split(".", 2)

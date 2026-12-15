@@ -82,6 +82,15 @@ The hook factory returns `WorkflowHookRegistry`. Register only names referenced 
 builders, validators, schemas, and deterministic handlers. Runtime owns scheduling, run state,
 events, repair, clarification, resume, failure propagation, and cancellation.
 
+**Offline or deterministic agent steps.** To answer agent steps without a model (a demo or test
+mode), pass an agent runner, `async (request, hook_context) -> result` with `run_id`, `status`,
+`output` and `error`. Which call takes it depends on how the project runs workflows:
+- `MultiAgentWorkflowExecutor(..., agent_runner=...)` when the project drives the executor itself
+  (every version);
+- `create_app(settings, workflow_agent_runner=...)` or `WorkflowService(settings, container,
+  agent_runner=...)` to keep the `/v1/workflows` routes, approvals, input and recovery (from
+  0.2.0b6; before, the service always used the Runtime, so such projects drove the executor).
+
 ## Hook provider loading and security
 
 A workflow declares `hook_provider: module:factory` to resolve its deterministic handlers,

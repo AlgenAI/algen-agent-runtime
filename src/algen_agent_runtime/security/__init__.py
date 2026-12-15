@@ -11,9 +11,22 @@ and ``fold_text`` (the Unicode folding the detectors match on). Since 0.2.0b5:
 ``redact_error_text`` (an exception's text with credentials and personal identifiers masked, as
 the Runtime shows errors) and ``redact_held`` (mask the credentials a caller holds, such as a
 token it sent, wherever a reply echoes them) and ``redact_log_event`` (the structlog processor
-``configure_logging`` installs, for a host's own logging configuration).
+``configure_logging`` installs, for a host's own logging configuration). Since 0.2.0b6:
+``create_safe_http_client`` (an ``httpx.AsyncClient`` that refuses private, loopback and
+link-local addresses at connect time, so DNS rebinding cannot reach them) and
+``validate_outbound_url`` (check a URL's scheme, host allowlist and resolved addresses before
+using it), for fetching a URL a user, a record or a model gave you; and ``AesGcmCipher`` (seal a
+host's own secrets at rest, with key rotation: ``generate_key``, ``needs_rotation``,
+``DecryptionError``; ``SecretCipher`` is the protocol a KMS-backed cipher implements).
 """
 
+from algen_agent_runtime.security.encryption import (
+    AesGcmCipher,
+    DecryptionError,
+    SecretCipher,
+    generate_key,
+)
+from algen_agent_runtime.security.network import create_safe_http_client, validate_outbound_url
 from algen_agent_runtime.security.redaction import (
     PII_ENTITIES,
     SECRET_TOKEN_PATTERNS,
@@ -32,7 +45,12 @@ from algen_agent_runtime.security.redaction import (
 __all__ = [
     "PII_ENTITIES",
     "SECRET_TOKEN_PATTERNS",
+    "AesGcmCipher",
+    "DecryptionError",
+    "SecretCipher",
+    "create_safe_http_client",
     "fold_text",
+    "generate_key",
     "hidden_value_marker",
     "is_sensitive_key",
     "redact_error_text",
@@ -42,4 +60,5 @@ __all__ = [
     "redact_secret_text",
     "redact_secrets",
     "undeclared_sensitive_parameters",
+    "validate_outbound_url",
 ]

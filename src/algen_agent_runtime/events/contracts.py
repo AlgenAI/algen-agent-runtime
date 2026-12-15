@@ -70,6 +70,29 @@ RUN_PAUSE_EVENT_TYPES: frozenset[str] = frozenset(
 #: ``RUN_END_EVENT_TYPES`` only.
 STREAM_END_EVENT_TYPES: frozenset[str] = RUN_END_EVENT_TYPES | RUN_PAUSE_EVENT_TYPES
 
+#: Conversation events (``ConversationService.events.subscribe``, ``GET /v1/conversations/{id}/events``)
+#: after which an assistant message is stored with a status it keeps until someone acts: the
+#: turn ended (``completed``, ``failed``, ``cancelled``, ``expired``) or paused for an approval,
+#: input or credentials. Since 0.2.0b6.
+MESSAGE_SETTLED_EVENT_TYPES: frozenset[str] = frozenset(
+    {
+        "assistant.message.completed",
+        "assistant.message.failed",
+        "assistant.message.cancelled",
+        "assistant.message.expired",
+        "assistant.message.awaiting_approval",
+        "assistant.message.awaiting_input",
+        "assistant.message.awaiting_credentials",
+    }
+)
+#: Conversation events after which the conversation's stored messages changed, so a UI that
+#: shows them reloads them (``ConversationService.messages``, ``GET .../messages``): the user's
+#: message was accepted, or an assistant message settled (``MESSAGE_SETTLED_EVENT_TYPES``).
+#: Deltas are not stored and are not in it. Since 0.2.0b6.
+MESSAGE_STORED_EVENT_TYPES: frozenset[str] = (
+    frozenset({"conversation.message.accepted"}) | MESSAGE_SETTLED_EVENT_TYPES
+)
+
 
 class RunEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)

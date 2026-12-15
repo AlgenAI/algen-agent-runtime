@@ -546,6 +546,58 @@ def _run_users(args: argparse.Namespace) -> int:
     return asyncio.run(act())
 
 
+def _run_artifacts(args: argparse.Namespace) -> int:
+    """Give artifacts stored before 0.2.0b4 their owner, read from a metadata key."""
+    import asyncio
+    import json
+
+    from algen_agent_runtime.artifacts.ownership import backfill_artifact_owners
+    from algen_agent_runtime.exceptions.errors import CapabilityError
+    from algen_agent_runtime.orchestration.container import build_container
+
+    container = build_container(_settings_from_config(args.config))
+
+    async def act() -> int:
+        assigned: list[dict[str, str]] = []
+        try:
+            while True:
+                batch = await backfill_artifact_owners(
+                    container.artifacts,
+                    args.tenant,
+                    args.from_metadata,
+                    dry_run=args.dry_run,
+                    limit=args.batch_size,
+                    audits=container.runtime.audits,
+                    actor_id="cli",
+                )
+                assigned.extend(
+                    {"artifact_id": item.artifact_id, "user_id": item.user_id} for item in batch
+                )
+                # A dry run changes nothing, so the next batch would repeat this one.
+                if args.dry_run or len(batch) < args.batch_size:
+                    break
+        except (CapabilityError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            await container.aclose()
+        print(
+            json.dumps(
+                {
+                    "tenant_id": args.tenant,
+                    "metadata_key": args.from_metadata,
+                    "dry_run": args.dry_run,
+                    "count": len(assigned),
+                    "artifacts": assigned,
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    return asyncio.run(act())
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="algen-agent-runtime",
@@ -653,6 +705,30 @@ def build_parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="Only count what would go and list what blocks the erasure",
             )
+
+    # artifacts command
+    artifacts_parser = subparsers.add_parser("artifacts", help="Maintain stored artifacts")
+    artifacts_commands = artifacts_parser.add_subparsers(dest="artifacts_command", required=True)
+    backfill = artifacts_commands.add_parser(
+        "backfill-owners",
+        help="Give artifacts stored before 0.2.0b4 (no owner, no run) the owner a metadata key names",
+    )
+    backfill.add_argument("--tenant", required=True, help="Tenant id")
+    backfill.add_argument(
+        "--from-metadata",
+        required=True,
+        metavar="KEY",
+        help="Metadata key your host wrote with the uploader's user id, e.g. uploaded_by",
+    )
+    backfill.add_argument(
+        "--dry-run", action="store_true", help="Only list the first batch that would change"
+    )
+    backfill.add_argument(
+        "--batch-size", type=int, default=500, help="Artifacts changed per batch (default 500)"
+    )
+    backfill.add_argument(
+        "--config", nargs="*", default=None, help="Path(s) to configuration YAML file(s)"
+    )
 
     # new command
     new_parser = subparsers.add_parser("new", help="Scaffold a new agent or workflow project")
@@ -908,6 +984,8 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(_run_migrations(args))
     elif args.command == "users":
         sys.exit(_run_users(args))
+    elif args.command == "artifacts":
+        sys.exit(_run_artifacts(args))
     elif args.command == "plugin":
         sys.exit(_run_plugin(args))
     elif args.command == "skills":
