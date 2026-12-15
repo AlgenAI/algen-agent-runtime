@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,10 @@ def _step(name: str) -> dict:
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="Release workflow runs in Bash")
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the release workflow's steps run on Linux runners (Bash, python3, POSIX paths)",
+)
 def test_release_notes_remain_literal_and_tag_targets_tested_commit(tmp_path: Path) -> None:
     extract, create = _step("Extract changelog"), _step("Create GitHub Release")
     # Expressions reach the scripts only through the environment.

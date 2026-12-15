@@ -371,7 +371,8 @@ def scan_project_code(root: Path) -> Iterator[CheckIssue]:
     Test files and directories, virtual environments and hidden directories are skipped.
     """
     for path in _python_files(root):
-        location = str(path.relative_to(root))
+        # The same on every platform: src/app.py, not src\app.py on Windows.
+        location = path.relative_to(root).as_posix()
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         except (SyntaxError, UnicodeDecodeError, OSError) as exc:

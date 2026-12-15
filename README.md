@@ -65,7 +65,9 @@ python -m pip install --pre 'algen-agent-runtime[service]'   # plus the HTTP API
 
 Extras add PostgreSQL, Redis, auth, MCP and framework adapters (`[postgres,redis,auth]`, `[mcp]`,
 `[langgraph]`, ...); see [Install](https://github.com/AlgenAI/algen-agent-runtime/blob/main/docs/getting-started.md#install).
-Python 3.12 and 3.13.
+Python 3.12 and 3.13. On Windows the subprocess sandbox's resource limits and process-group
+handling are not available (they are POSIX-only); see
+[subprocess sandboxing](https://github.com/AlgenAI/algen-agent-runtime/blob/main/docs/operations.md#subprocess-and-mcp-stdio-sandboxing).
 
 ## Quickstart
 

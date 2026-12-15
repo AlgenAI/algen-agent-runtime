@@ -7,6 +7,7 @@ Keys are generated in the tests; no private key is committed.
 from __future__ import annotations
 
 import base64
+import os
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -409,7 +410,8 @@ def test_the_cli_generates_signs_and_verifies(
         return int(exit_info.value.code or 0)
 
     assert run("keygen", "--private-key", str(private), "--public-key", str(public)) == 0
-    assert private.stat().st_mode & 0o077 == 0
+    if os.name == "posix":  # Windows has no mode bits: os.chmod sets only the read-only flag
+        assert private.stat().st_mode & 0o077 == 0
     assert run("keygen", "--private-key", str(private), "--public-key", str(public)) == 1
     assert run("sign", str(path), "--key", f"file://{private}") == 0
     assert (tmp_path / "bundle.yaml.sig").exists()

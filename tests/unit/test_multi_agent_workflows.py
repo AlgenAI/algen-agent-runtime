@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -501,6 +501,14 @@ async def test_workflow_resume_replays_only_paused_node_and_preserves_completed_
         user_id="user",
         correlation_id="workflow-resume",
     )
+    # The resume extends the deadline by the time spent paused. On a coarse clock (Windows
+    # ticks in ~16 ms steps) that can be zero, so wait until the clock has moved on.
+    assert paused.pause is not None
+    requested_at = datetime.fromisoformat(paused.pause["requested_at"])
+    for _ in range(1000):
+        if utc_now() > requested_at:
+            break
+        await asyncio.sleep(0.001)
     resumed = await executor.resume(
         workflow,
         paused.id,
