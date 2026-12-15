@@ -1,6 +1,6 @@
 ---
 name: algen-runtime-extension
-description: Add or review an Algen Agent Runtime extension such as a model provider, tool adapter, retrieval backend, persistence store, telemetry integration, or external-framework adapter.
+description: Add or review an Algen Agent Runtime extension such as a model provider, tool adapter, retrieval backend, persistence store, usage meter, external policy service (call governor), telemetry integration, or external-framework adapter.
 ---
 
 # Extend Algen Agent Runtime

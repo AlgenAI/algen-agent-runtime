@@ -2679,12 +2679,47 @@ OpenTelemetry API.
 Every Runtime span carries a `span.type`: `agent`, `step`, `planning`, `context`, `policy_pipeline`,
 `guardrail`, `LLM`, `tool`, `verification`, `memory` or `cache`.
 
-Platform policy enforcement is opt-in and separate from Runtime guardrails. When
-`governance_enabled` is true, an application composition root should wrap its agent entry point with
-the Traccia SDK `govern()` function using `governance_agent_id` and `governance_fail_open`. This checks
-the Traccia Platform agent status before the invocation. Algen Agent Runtime does not duplicate or locally
-evaluate Traccia Platform spend policies. Its agent token, cost, step, and timeout budgets are local
-deterministic termination ceilings.
+#### Traccia policy enforcement (`governance_enabled`)
+
+Traccia's platform policies (Spend Cap, Model Boundary, Loop Cap, tool approvals) are opt-in and
+separate from Runtime guardrails. Since 0.2.0b6, with `governance_enabled: true` (and traccia
+0.1.36 or later, which the `traccia` extra requires), the Runtime enforces them itself, per call,
+through Traccia's policy enforcement point:
+
+| When | What the Runtime asks Traccia | What a refusal does |
+| --- | --- | --- |
+| Every drive of a run: new, resumed after a pause, recovered at start, delegated child | the agent's status (`GET /api/v1/agents/{id}/status`, cached 60 s by the SDK) | the run fails before its next step |
+| Every model call, for each candidate the router tries, streamed or not | `POST /api/v1/policy/check` with the model, vendor, token estimate and output cap | the router tries its next candidate; when every candidate is refused the run fails |
+| After each allowed model call | the settle of any spend reservation, with the tokens used (and the configured price when set), or a release when the call failed or was cancelled | — |
+| Every tool call, inside `ToolExecutor.execute`, after the Runtime's own approval, permission, schema and `before_tool` checks | `POST /api/v1/policy/check` with the tool name and its arguments, credential-named values masked | the call is not recorded or run; the model sees the refusal like any other refused tool call |
+
+- **What leaves the Runtime.** A model check carries no prompt text: Traccia receives the router's
+  token estimate, not the messages. A tool check carries the tool's arguments with credentials
+  masked (`redact`), as Traccia's tool policies (freshness, customer limits) need them.
+- **Refusals.** A refusal is a `GovernanceDeniedError` (a `PolicyDeniedError`). `run.failed` carries
+  `reason: governance_denied` and a `code`: `governance.blocked` (the agent is blocked or a policy
+  denied the call), `governance.approval_pending` (Traccia queued the call for an approval in its
+  console; the Runtime does not wait for it), `governance.reshape_refused` (Traccia asked for a model
+  the agent's `model_allowlist` does not allow) or `governance.unavailable` (Traccia could not be
+  asked, or rejected the API key, and the fail mode is closed).
+- **Reshape.** When Traccia asks for a cheaper model or a lower output cap, the router sends the call
+  that way, but only to a model of the same provider that the agent's `model_allowlist` allows, and
+  never with a higher output cap than the request's.
+- **Fail mode.** `governance_fail_open: false` (the default) sends Traccia `policy_fail_mode: closed`:
+  when Traccia gives no answer, the call is refused. `true` sends `open`. A rejected API key, a block
+  or a deny always refuses.
+- **Agent id.** Checks are made for the run's agent (`agent.logical_id`). `governance_agent_id`, when
+  set, replaces it for the checks and for the Traccia run identity on spans.
+- **Not covered.** Calls made outside a run (`router.generate` called directly, workflow nodes that
+  are not agent steps) are not checked. A host's own code is not either: wrap it with Traccia's
+  `govern()` (`container.observability.govern(...)`) if it calls models itself.
+
+Up to 0.2.0b5 this setting was accepted but nothing applied it, and a host had to wrap each run with
+`govern()`, which checked only the agent status. That wrapper is no longer needed for Runtime runs.
+
+Another policy service can be plugged in the same way with `build_container(call_governor=...)`
+(`algen_agent_runtime.governance.CallGovernor`); see the extension skill. The Runtime's agent token,
+cost, step and timeout budgets stay local, deterministic termination ceilings.
 
 Each policy boundary emits a clearly named pipeline span such as `agent.policy.input`,
 `agent.policy.before_model`, or `agent.policy.after_tool`. The bounded span names share

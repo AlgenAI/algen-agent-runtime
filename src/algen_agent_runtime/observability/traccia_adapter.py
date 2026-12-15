@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib
 import inspect
 import os
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from types import MethodType, ModuleType
 from typing import Any, Protocol, cast
@@ -33,6 +33,7 @@ from algen_agent_runtime.observability.safe_spans import (
     redacting_scope,
     redacting_tracer,
 )
+from algen_agent_runtime.observability.traccia_governance import TracciaCallGovernor
 from algen_agent_runtime.observability.trace_levels import TraceLevel
 
 
@@ -340,7 +341,7 @@ class TracciaObservabilityAdapter:
     ) -> AbstractContextManager[Any]:
         self.start()
         assert self._module is not None
-        identity = {
+        identity: dict[str, Any] = {
             "agent_id": agent_id,
             "agent_name": agent_name,
             "env": self._settings.environment,
@@ -348,9 +349,40 @@ class TracciaObservabilityAdapter:
         }
         if self._settings.project_id:
             identity["project_id"] = self._settings.project_id
-        return cast(
-            AbstractContextManager[Any],
-            self._module.runtime_config.run_identity(**identity),
+        if not self._settings.governance_enabled:
+            return cast(
+                AbstractContextManager[Any],
+                self._module.runtime_config.run_identity(**identity),
+            )
+        # Governed: Traccia's per-call checks are on inside the run (its PEP reads the agent
+        # and this switch from the context), as inside its own @govern (0.2.0b6, #160).
+        if self._settings.governance_agent_id:
+            identity["agent_id"] = self._settings.governance_agent_id
+        identity["pep_enabled"] = True
+        identity["pep_fail_mode"] = self.governance_fail_mode
+        return self._governed_scope(identity)
+
+    @contextmanager
+    def _governed_scope(self, identity: dict[str, Any]) -> Iterator[Any]:
+        assert self._module is not None
+        evidence = importlib.import_module("traccia.governance.evidence")
+        with self._module.runtime_config.run_identity(**identity) as scope:
+            with evidence.governed_run():
+                yield scope
+
+    @property
+    def governance_fail_mode(self) -> str:
+        """Traccia's ``policy_fail_mode`` for the Runtime's checks (``governance_fail_open``)."""
+        return "open" if self._settings.governance_fail_open else "closed"
+
+    def call_governor(self) -> TracciaCallGovernor | None:
+        """The per-call checks (``CallGovernor``) when ``governance_enabled``, else None."""
+        if not self._settings.governance_enabled:
+            return None
+        return TracciaCallGovernor(
+            importlib.import_module,
+            policy_fail_mode=self.governance_fail_mode,
+            agent_id=self._settings.governance_agent_id,
         )
 
     def span_attributes(self) -> Mapping[str, str]:
@@ -463,6 +495,12 @@ class TracciaObservabilityAdapter:
         return triggered_only_scope()
 
     def govern(self, invocation: Any, *, agent_id: str, agent_name: str) -> Any:
+        """Wrap ``invocation`` with Traccia's ``@govern``.
+
+        Since 0.2.0b6 the Runtime checks every run, model call and tool call itself when
+        ``governance_enabled`` (``call_governor``), so a host no longer needs this; it is kept
+        for hosts that wrap their own work outside a run.
+        """
         if not self._settings.governance_enabled:
             return invocation
         governed: Any | None = None
@@ -474,7 +512,7 @@ class TracciaObservabilityAdapter:
             if governed is None:
                 governed = self._module.govern(
                     agent_id=self._settings.governance_agent_id or agent_id,
-                    fail_open=self._settings.governance_fail_open,
+                    policy_fail_mode=self.governance_fail_mode,
                     name=f"{agent_name}.governed_run",
                     attributes={"agent.name": agent_name},
                 )(invocation)

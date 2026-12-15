@@ -45,6 +45,9 @@ When reviewing an existing host, look for these duplicates first:
   `CancelledError` and the run ends `cancelled` (`runtime.cancel`, `DELETE /v1/runs/{id}`);
 - a hand-written list of experimental adapters or settings: ask
   `algen_agent_runtime.stability.is_experimental(...)` (from 0.2.0b5).
+- a Traccia `govern()` wrapper around `runtime.run` or `runtime.start`: from 0.2.0b6
+  `telemetry.traccia.governance_enabled` makes the Runtime check every run, model call and tool
+  call with Traccia itself.
 
 Always pass the real tenant and user on every call. Give each user their own `session_id` (a
 conversation uses its own id). Pass the caller's credentials per run and again on every resume;

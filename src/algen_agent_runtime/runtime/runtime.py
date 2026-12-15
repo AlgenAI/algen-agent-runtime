@@ -89,6 +89,7 @@ from algen_agent_runtime.exceptions.errors import (
     CapabilityError,
     ConfigurationError,
     ConflictError,
+    GovernanceDeniedError,
     InvalidToolCallError,
     MCPNotConnectedError,
     MeterRefusedError,
@@ -104,6 +105,7 @@ from algen_agent_runtime.exceptions.errors import (
     rejects_credentials,
     runtime_error_type,
 )
+from algen_agent_runtime.governance.external import CallGovernor
 from algen_agent_runtime.memory.contracts import LearnedMemoryStore, MemoryReceipt
 from algen_agent_runtime.memory.service import (
     MEMORY_PERMISSIONS,
@@ -499,9 +501,13 @@ class AgentRuntime:
         stream_delta_interval_seconds: float = 0.0,
         artifacts: ArtifactStore | None = None,
         attachment_limits: run_attachments.AttachmentLimits | None = None,
+        call_governor: CallGovernor | None = None,
     ) -> None:
         self.agents = agents
         self.router = router
+        # An external governance service asked before each drive of a run (``check_run``);
+        # the router and the tool executor ask it per call (0.2.0b6).
+        self.call_governor = call_governor
         self.tools = tools
         self.tool_executor = tool_executor
         self.planners = planners
@@ -1769,6 +1775,10 @@ class AgentRuntime:
             )
             if rejects_credentials(provider_error):
                 failed.update(reason=CREDENTIALS_REJECTED_REASON)
+        if isinstance(exc, GovernanceDeniedError):
+            # Refused by the external governance service (0.2.0b6): a stable reason and code,
+            # so a host need not match the error text.
+            failed.update(reason="governance_denied", code=exc.code)
         limit = exc.limit if isinstance(exc, BudgetExceededError) else None
         if limit is not None:
             current.limit_reached = limit
@@ -1937,6 +1947,19 @@ class AgentRuntime:
         )
         await self._verify_and_complete(state, no_repair, step_id)
 
+    async def _check_governed_run(self, state: RunState, agent: AgentDefinition) -> None:
+        """Ask the external governance service whether this drive may go on (0.2.0b6).
+
+        Every drive asks: a new, resumed, recovered or delegated run of a blocked agent fails
+        (``GovernanceDeniedError``) before its next step.
+        """
+        if self.call_governor is not None:
+            await self.call_governor.check_run(
+                agent_id=agent.logical_id,
+                agent_name=agent.name,
+                tenant_id=state.request.tenant_id,
+            )
+
     async def _execute(self, state: RunState, agent: AgentDefinition) -> None:
         self._validate_context_policy(agent)
         if state.loaded_skills.skills:
@@ -1945,6 +1968,7 @@ class AgentRuntime:
             loaded_skills_message(state.loaded_skills, agent)
         if state.status == RunStatus.RECEIVED:
             await self._transition(state, RunStatus.VALIDATING)
+            await self._check_governed_run(state, agent)
             try:
                 checked_input = await self._policy_value(
                     "input", state.request.input, state, {"agent": agent}
@@ -1957,6 +1981,8 @@ class AgentRuntime:
             if state.request.attachments:
                 await self._validate_attachments(state, agent)
             await self._transition(state, RunStatus.BUILDING_CONTEXT)
+        else:
+            await self._check_governed_run(state, agent)
         while state.status not in TERMINAL_STATUSES and state.status not in PAUSED_STATUSES:
             if state.id in self._event_overflow:
                 raise BudgetExceededError(

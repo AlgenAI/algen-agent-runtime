@@ -6,12 +6,14 @@ import time
 from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from algen_agent_runtime.cache import CacheContext, CacheService
 from algen_agent_runtime.context.budget import estimate_request_tokens, prepare_model_request
 from algen_agent_runtime.exceptions.errors import (
     BudgetExceededError,
     CapabilityError,
+    GovernanceDeniedError,
     InvalidToolCallError,
     MeterRefusedError,
     ProviderError,
@@ -36,6 +38,9 @@ from algen_agent_runtime.types.contracts import (
     TokenUsage,
 )
 from algen_agent_runtime.types.interfaces import ModelProvider
+
+if TYPE_CHECKING:
+    from algen_agent_runtime.governance.external import CallGovernor, ModelCallGrant
 
 logger = runtime_logger("algen_agent_runtime.models")
 
@@ -129,11 +134,18 @@ class ModelRouter:
         cache: CacheService | None = None,
         usage_meter: UsageMeter | None = None,
         reserve_input_margin: float = 1.0,
+        *,
+        governor: CallGovernor | None = None,
     ) -> None:
         """``reserve_input_margin`` scales the estimated input tokens the ``usage_meter``
         reserves (``estimate_request_tokens`` assumes four characters a token, and code, JSON
         and non-English text often run under that). It applies only to metered reservations,
         never to context packing or the run's token budget; it must be at least 1.0.
+
+        ``governor`` (a ``CallGovernor``, such as Traccia's) is asked before every provider
+        call (``check_model_call``) and told when it ends (``settle_model_call``). A candidate it
+        refuses is skipped and the next one asked; when it refuses every candidate, its
+        ``GovernanceDeniedError`` is raised.
         """
         if not math.isfinite(reserve_input_margin) or reserve_input_margin < 1.0:
             raise ValueError(
@@ -158,6 +170,7 @@ class ModelRouter:
         # Reserves before and settles after every provider dispatch; see models/metering.py.
         self._usage_meter = usage_meter
         self._reserve_input_margin = reserve_input_margin
+        self._governor = governor
         if usage_meter is not None:
             require_call_parameter(usage_meter)
         # Whether the meter's settle takes ``estimated``, asked once (see _settle_estimate).
@@ -455,6 +468,7 @@ class ModelRouter:
             raise CapabilityError("no healthy allowed model satisfies required capabilities")
         errors: list[str] = []
         failures: list[ProviderError] = []
+        denials: list[GovernanceDeniedError] = []
         for provider, profile in candidates:
             # profile.provider is the registration_id.
             rid = profile.provider or self._registration_id_for(provider)
@@ -463,12 +477,26 @@ class ModelRouter:
             except BudgetExceededError:
                 errors.append(f"{rid}/{profile.model}: configured context budget exceeded")
                 continue
+            try:
+                candidate_request, grant = await self._govern(
+                    candidate_request, meter_call, rid, profile, allowlist, streaming=False
+                )
+            except GovernanceDeniedError as exc:
+                # Nothing was sent; the next candidate is asked about on its own.
+                errors.append(f"{rid}: refused by governance ({exc.code})")
+                denials.append(exc)
+                continue
+            granted_model = candidate_request.model or profile.model or ""
             await self._limits[rid].acquire()
             # A refusal is not a ProviderError: it skips the fallbacks below and leaves health
             # untouched.
-            ticket = await self._reserve(
-                candidate_request, meter_call, rid, profile, streaming=False
-            )
+            try:
+                ticket = await self._reserve(
+                    candidate_request, meter_call, rid, profile, streaming=False
+                )
+            except BaseException:
+                await self._settle_governed(grant, granted_model, None)
+                raise
             started = time.monotonic()
             try:
                 try:
@@ -480,6 +508,7 @@ class ModelRouter:
                             response = await self._dispatch(provider, candidate_request, ticket)
                 except BaseException as exc:
                     self._observe_call(rid, profile, meter_call, started, error=exc)
+                    await self._settle_governed(grant, granted_model, None)
                     raise
                 self._observe_call(rid, profile, meter_call, started, usage=response.usage)
                 health = self._health[rid]
@@ -498,6 +527,7 @@ class ModelRouter:
                         )
                     }
                 )
+                await self._settle_governed(grant, priced.model or granted_model, priced.usage)
                 if self._usage_meter is not None:
                     await self._usage_meter.settle(ticket, priced.usage)
                 return priced
@@ -517,6 +547,8 @@ class ModelRouter:
                 health.consecutive_failures += 1
                 if health.consecutive_failures >= self._threshold:
                     health.opened_at = time.monotonic()
+        if not failures and denials:
+            raise denials[-1]
         if not failures:
             raise BudgetExceededError("no model candidate fits the configured context budget")
         kinds = {failure.error_kind for failure in failures}
@@ -574,6 +606,7 @@ class ModelRouter:
             raise CapabilityError("no healthy allowed streaming model is available")
         errors: list[str] = []
         failures: list[ProviderError] = []
+        denials: list[GovernanceDeniedError] = []
         fitted = False
         for provider, profile in candidates:
             try:
@@ -584,13 +617,27 @@ class ModelRouter:
             rid = profile.provider or self._registration_id_for(provider)
             capabilities = await self._capabilities(rid, provider, profile.model or "")
             if not capabilities.streaming:
-                if failures:
+                if failures or denials:
                     continue
                 raise CapabilityError(f"{rid}/{profile.model} does not support streaming")
+            try:
+                candidate_request, grant = await self._govern(
+                    candidate_request, meter_call, rid, profile, allowlist, streaming=True
+                )
+            except GovernanceDeniedError as exc:
+                # Nothing was sent; the next candidate is asked about on its own.
+                errors.append(f"{rid}: refused by governance ({exc.code})")
+                denials.append(exc)
+                continue
+            granted_model = candidate_request.model or profile.model or ""
             await self._limits[rid].acquire()
-            ticket = await self._reserve(
-                candidate_request, meter_call, rid, profile, streaming=True
-            )
+            try:
+                ticket = await self._reserve(
+                    candidate_request, meter_call, rid, profile, streaming=True
+                )
+            except BaseException:
+                await self._settle_governed(grant, granted_model, None)
+                raise
             settled = False
             delivered = False
             streamed_chars = 0
@@ -675,10 +722,25 @@ class ModelRouter:
                         await self._settle_estimate(ticket, rid, candidate_request, streamed_chars)
                     else:
                         await self._usage_meter.release(ticket)
+                # The governor likewise: the reported usage, an estimate of what was delivered,
+                # or a release when nothing was.
+                if grant is not None:
+                    if usage is not None:
+                        governed_usage: TokenUsage | None = usage
+                    elif delivered:
+                        governed_usage = TokenUsage(
+                            input_tokens=estimate_request_tokens(candidate_request),
+                            output_tokens=(streamed_chars + 3) // 4,
+                        )
+                    else:
+                        governed_usage = None
+                    await self._settle_governed(grant, granted_model, governed_usage)
         if not fitted:
             raise BudgetExceededError(
                 "no streaming model candidate fits the configured context budget"
             )
+        if not failures and denials:
+            raise denials[-1]
         if len(failures) == 1 or all(isinstance(f, InvalidToolCallError) for f in failures):
             # Kept as is, so the runtime classifies (and, for a bad tool call, retries) it as before.
             raise failures[-1]
@@ -712,6 +774,89 @@ class ModelRouter:
             await self._usage_meter.settle(ticket, usage, estimated=True)  # type: ignore[call-arg]
         else:
             await self._usage_meter.settle(ticket, usage)
+
+    async def _govern(
+        self,
+        request: ModelRequest,
+        meter_call: MeterCall | None,
+        registration_id: str,
+        profile: ModelProfile,
+        allowlist: frozenset[str],
+        *,
+        streaming: bool,
+    ) -> tuple[ModelRequest, ModelCallGrant | None]:
+        """Ask the governor about one candidate call; the request it may be sent as, reshaped
+        to another model or a lower output cap, and the grant to settle afterwards."""
+        if self._governor is None:
+            return request, None
+        from algen_agent_runtime.governance.external import GovernedModelCall
+
+        model = request.model or profile.model or ""
+        call = meter_call or MeterCall(purpose="other")
+        grant = await self._governor.check_model_call(
+            GovernedModelCall(
+                registration_id=registration_id,
+                vendor=self._registration_ids.get(registration_id, registration_id),
+                model=model,
+                input_tokens=estimate_request_tokens(request),
+                max_output_tokens=request.max_output_tokens,
+                streaming=streaming,
+                purpose=call.purpose,
+                tenant_id=call.tenant_id,
+                user_id=call.user_id,
+                run_id=call.run_id,
+            )
+        )
+        if grant is None:
+            return request, None
+        update: dict[str, object] = {}
+        if grant.model and grant.model != model:
+            if allowlist and f"{registration_id}/{grant.model}" not in allowlist:
+                # Never sent to a model the agent may not use: refused instead.
+                await self._settle_governed(grant, model, None)
+                raise GovernanceDeniedError(
+                    "governance.reshape_refused",
+                    f"the governor asked to call {registration_id}/{grant.model} instead of "
+                    f"{model}, which the agent's model_allowlist does not allow",
+                )
+            update["model"] = grant.model
+        cap = grant.max_output_tokens
+        if (
+            cap is not None
+            and cap > 0
+            and (request.max_output_tokens is None or cap < request.max_output_tokens)
+        ):
+            update["max_output_tokens"] = cap
+        if update:
+            logger.info(
+                "model_call_reshaped_by_governor",
+                provider=registration_id,
+                model=model,
+                to_model=update.get("model", model),
+                max_output_tokens=update.get("max_output_tokens"),
+            )
+            request = request.model_copy(update=update)
+        return request, grant
+
+    async def _settle_governed(
+        self, grant: ModelCallGrant | None, model: str, usage: TokenUsage | None
+    ) -> None:
+        """Tell the governor a granted call has ended: with its usage, or released (None)."""
+        if self._governor is None or grant is None:
+            return
+        try:
+            if usage is None:
+                await self._governor.settle_model_call(grant, model=model)
+            else:
+                await self._governor.settle_model_call(
+                    grant,
+                    model=model,
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    cost_usd=usage.estimated_cost_usd or None,
+                )
+        except Exception:
+            logger.warning("model_call_settle_failed", model=model, exc_info=True)
 
     async def _reserve(
         self,
