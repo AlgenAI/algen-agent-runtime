@@ -160,10 +160,12 @@ class ReadinessChecker:
                 add(item.name, item.required_by_default, probe=item.probe, backend=item.backend)
         providers = list(container.runtime.router.providers())
         for provider in providers:
+            # ``health_check()`` (0.2.0b6) says why a provider is down, e.g. ``authentication``.
+            check = getattr(provider, "health_check", None)
             add(
                 f"provider.{provider.provider_id}",
                 self.settings.model_providers == "all",
-                probe=provider.health,
+                probe=check if callable(check) else provider.health,
             )
         for resource in container.resources:
             if id(resource) in resources and id(resource) not in covered:
@@ -264,6 +266,9 @@ class ReadinessChecker:
             return "down", type(exc).__name__
         if getattr(result, "healthy", result):
             return "up", None
+        reason = getattr(result, "reason", None)
+        if isinstance(reason, str) and reason:
+            return "down", content_minimal_reason(reason)
         return "down", "probe failed"
 
 

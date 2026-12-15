@@ -252,15 +252,30 @@ dependency the service has and answers:
 `providers` and `stores` keep their earlier meaning (provider health by id, and each
 health-capable resource by type name). A dependency's `status` is `up`, `down` or `unknown` (it
 cannot be probed; it is reported and never fails readiness). Reasons are content-minimal: an
-exception type, `probe failed`, `probe timed out`, `not registered`, or a message of at most 160
-characters with URLs, DSNs and credential-like values removed. Every probe is bounded by
+exception type, `probe failed`, `probe timed out`, `not registered`, a provider's own reason, or
+a message of at most 160 characters with URLs, DSNs and credential-like values removed.
+
+Since 0.2.0b6 an OpenAI-compatible provider (OpenAI, Anthropic, Azure OpenAI and the other
+adapters) probes `GET /models` with its credentials through `health_check()`, which returns a
+`ProviderHealthCheck(healthy, reason)`. A 401 is `down` with the reason `authentication` and a 403
+`down` with `authorization`: the key was rejected, and every call will fail until it is replaced
+(0.2.0b5 and earlier reported it `up`). A 5xx is `down` with `unavailable` and a connection
+failure `down` with `unreachable`. Every other answer is `up` as before: a gateway without
+`/models` answers 404 while it serves the model, and a 429 means the key works. For example:
+
+```json
+"provider.anthropic": {"kind": "provider", "required": false, "status": "down", "reason": "authentication"}
+```
+
+A custom provider can add its own `health_check()` returning a `ProviderHealthCheck`; readiness
+prefers it to `health()` and reports its `reason`. Every probe is bounded by
 `probe_timeout_seconds` and all run concurrently.
 
 | Dependency | Name | Probe | Required by default |
 | --- | --- | --- | --- |
 | Run, event, approval, audit, artifact, workflow, tool-execution, conversation, memory, learned-memory and analytical-graph stores; the work queue when distributed execution is on; the MCP token store when MCP servers are configured | `store.<kind>` | The backing PostgreSQL pool, Redis client or S3 bucket (one probe per backend); in-memory stores are always up | Yes (`require_durable_stores`) |
 | Cache on Redis | `cache.redis` | Redis `PING` | No |
-| Model providers | `provider.<id>` | `provider.health()` | See `model_providers` |
+| Model providers | `provider.<id>` | `provider.health_check()` when it has one (0.2.0b6), else `provider.health()` | See `model_providers` |
 | Plugin resources with `health()` or `ping()` | `resource.<TypeName>` | Its `health()`/`ping()` | Yes (`require_durable_stores`) |
 | Retrievers | `retriever.<name>` | `health()`/`ping()` when the retriever has one, else `unknown` | No |
 | MCP servers | `mcp.<server>` | Discovered at startup, or `down` with the startup error | When `required: true` and not OAuth (OAuth servers connect per tenant or user) |
@@ -830,6 +845,7 @@ to whoever owns authentication. Rules marked `tune` have traffic-dependent thres
 | `AlgenRuntimeToolReconciliationRequired` | ticket | A run paused for a tool call an operator must reconcile | [Resolving indeterminate tool calls](#runbook) |
 | `AlgenRuntimeApprovalsExpiring` | ticket | Approval requests expiring undecided | [Approval inbox](#approval-inbox) |
 | `AlgenRuntimeModelErrors` | ticket | A tenth of one model's calls failing, by error kind | [Runbooks](#runbooks) |
+| `AlgenRuntimeModelCredentialsRejected` | page | A provider rejecting the service's credentials (401/403) for 5 minutes | [Runbooks](#runbooks) |
 | `AlgenRuntimeToolErrors` | ticket | A quarter of one tool's calls failing | [Runbooks](#runbooks) |
 | `AlgenRuntimePolicyErrors` | ticket | A policy raised or timed out | [Boundaries and fail modes](#boundaries-and-fail-modes) |
 | `AlgenRuntimeAuthenticationFailures` | security | Failed API authentications over one a second | [Authentication audit events](#authentication-audit-events) |
@@ -875,6 +891,7 @@ alert rules agree.
 | `algen_agent_runtime.model.call.duration` | `algen_agent_runtime_model_call_duration_seconds` | histogram | `s` | `provider`, `model`, `purpose`, `outcome` | Model provider call latency, to the last streamed event | 0.2.0b5 |
 | `algen_agent_runtime.model.tokens` | `algen_agent_runtime_model_tokens_total` | counter | `{token}` | `provider`, `model`, `purpose`, `token_type` | Tokens the provider reported, input and output | 0.2.0b5 |
 | `algen_agent_runtime.model.tool_calls_invalid` | `algen_agent_runtime_model_tool_calls_invalid_total` | counter | `1` | `provider`, `model`, `cut_off` | Model tool calls whose arguments were not a JSON object, by model | 0.1.0a21 |
+| `algen_agent_runtime.model.provider.credentials_rejected` | `algen_agent_runtime_model_provider_credentials_rejected_total` | counter | `{change}` | `provider`, `error_kind` | Times a model provider started rejecting its credentials (once until it accepts them) | 0.2.0b6 |
 | `algen_agent_runtime.tool.calls` | `algen_agent_runtime_tool_calls_total` | counter | `{call}` | `tool`, `outcome` | Tool calls through the tool executor, by outcome | 0.2.0b5 |
 | `algen_agent_runtime.tool.call.duration` | `algen_agent_runtime_tool_call_duration_seconds` | histogram | `s` | `tool`, `outcome` | Tool call latency through the tool executor (policies, ledger, retries included) | 0.2.0b5 |
 | `algen_agent_runtime.tool.refusals` | `algen_agent_runtime_tool_refusals_total` | counter | `{call}` | `tool`, `status` | Tool calls a guard held back (refused, repeated or over_limit) before they ran | 0.2.0b5 |
@@ -910,7 +927,7 @@ Attribute values:
 - `status` (runs): `completed`, `failed`, `timed_out` or `cancelled`. `reason`: the `reason` of
   the `run.failed` event (`timeout`, `limit_exceeded`, `approval_rejected`, `approval_expired`,
   `budget_refused`, `continuation_rejected`, `clarification_expired`, `credentials_expired`,
-  `timeout_during_recovery`), else the run's `error_type` (`ProviderError`, `VerificationError`,
+  `timeout_during_recovery`, and since 0.2.0b6 `provider_credentials_rejected`), else the run's `error_type` (`ProviderError`, `VerificationError`,
   ...), else `error`; `none` for a completed run and `cancelled` for a cancelled one (0.2.0b5;
   0.2.0b4 counted a cancellation as `error`). A timed-out run carries its event's reason
   (`timeout`, `approval_expired`, ...).
@@ -925,7 +942,12 @@ Attribute values:
   error's kind (`rate_limit`, `timeout`, `unavailable`, `invalid_response`, ...) or `none`. Every
   candidate the router tries and every retry is one call; responses served from the model cache
   are not calls. `token_type` is `input` or `output`. On `model.tool_calls_invalid`, `model` is
-  `provider/model`.
+  `provider/model`. `model.provider.credentials_rejected` (0.2.0b6) counts a provider once when
+  it starts answering 401 (`error_kind: authentication`) or 403 (`authorization`), and again only
+  after a call succeeded in between, so `increase(...[5m]) > 0` alerts once per incident rather
+  than on every call. The same changes are logged: `model_provider_credentials_rejected`
+  (warning, with `provider`, `error_kind` and `status_code`) and
+  `model_provider_credentials_accepted` (info) when calls succeed again.
 - Tools: `outcome` is `completed`, `failed` (a failure the tool returned or a
   `ToolExecutionError`), `denied` (a policy, missing permission or approval refused it),
   `cancelled` or `error`. `status` (refusals) is the guard's: `refused`, `repeated` or
@@ -972,6 +994,7 @@ Runbooks for the single-node scope:
 | Runs failing (`AlgenRuntimeRunsFailing`) | Break `runs_finished_total` down by `reason` and `agent`: `ProviderError` points at the provider (models dashboard), `limit_exceeded` at an agent's limits, `VerificationError` at its verifiers, `PolicyDeniedError` at policies (`policy_denials_total`). The run's narrative (`GET /v1/runs/{id}/narrative`) shows one run in order. |
 | Runs not finishing (`AlgenRuntimeRunsNotFinishing`) | Look at model latency and tool latency by tool on the models dashboard: a provider or tool that hangs holds runs until their deadline. Cancel runs that must not wait; lower the tool's `timeout_seconds` or the agent's `budget.max_latency_seconds`. |
 | A model failing (`AlgenRuntimeModelErrors`) | By `error_kind`: `rate_limit` (raise the account's limits or lower `max_concurrency`), `authentication` (rotate the key), `unavailable` or `timeout` (the provider; add a fallback model). |
+| A provider rejecting its key (`AlgenRuntimeModelCredentialsRejected`, `/health/ready` reason `authentication` or `authorization`) | Replace the key (or grant the model's access) in the secret store and restart or redeploy so the service reads it; runs fail with `reason: provider_credentials_rejected` until then, and retrying does not help. `model_provider_credentials_accepted` in the logs confirms the fix. |
 | A tool failing (`AlgenRuntimeToolErrors`) | Check the tool's backend; for side-effecting tools also look for indeterminate calls in `GET /v1/tool-executions`. |
 | One tenant crowding out others (`AlgenRuntimeAdmissionRejections`) | Enable or lower that tenant's `api.rate_limiting` and storage quotas. [Noisy neighbour](#noisy-neighbour) |
 | Approvals expiring (`AlgenRuntimeApprovalsExpiring`) | Nobody is deciding: check the approval inbox and who gets its notifications, or lengthen `approval_policy.expires_seconds`. [Approval inbox](#approval-inbox) |

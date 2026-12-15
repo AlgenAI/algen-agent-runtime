@@ -43,6 +43,7 @@ from algen_agent_runtime.exceptions.errors import (
     ConflictError,
     MeterRefusedError,
     NotFoundError,
+    ProviderError,
 )
 from algen_agent_runtime.models.base import ModelRouter
 from algen_agent_runtime.models.providers.mock import MockModelProvider, tool_call_response
@@ -62,6 +63,7 @@ from algen_agent_runtime.tools.executor import ToolExecutor
 from algen_agent_runtime.tools.registry import ToolRegistry
 from algen_agent_runtime.types.contracts import (
     AgentDefinition,
+    ErrorKind,
     ModelCapabilities,
     RunState,
     RunStatus,
@@ -1391,6 +1393,25 @@ async def test_a_refused_run_fails_the_turn_with_its_reason_and_a_user_safe_text
     assert failed.metadata["run_error_type"] == "MeterRefusedError"
     assert "limit_reached" not in failed.metadata
     assert failed.run_ids
+
+
+async def test_a_rejected_model_key_fails_the_turn_without_advising_a_retry() -> None:
+    def rejected(request: Any) -> Any:
+        raise ProviderError(
+            "anthropic returned HTTP 401: invalid x-api-key", ErrorKind.AUTHENTICATION, False
+        )
+
+    service, _, _ = build(MockModelProvider(handler=rejected), Seen())
+    conversation_id = await start(service)
+    await service.submit(conversation_id, TENANT, USER, "hello")
+    failed = await settled(service, conversation_id)
+
+    assert failed.status == MessageStatus.FAILED
+    assert failed.text_content == RUN_FAILURE_MESSAGES["provider_credentials_rejected"]
+    assert "x-api-key" not in failed.text_content
+    assert failed.metadata["reason"] == "provider_credentials_rejected"
+    assert failed.metadata["retryable"] is False
+    assert failed.metadata["run_error_type"] == "ProviderError"
 
 
 def test_failure_texts_are_a_fixed_mapping_a_host_can_replace() -> None:

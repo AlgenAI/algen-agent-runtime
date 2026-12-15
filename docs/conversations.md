@@ -194,6 +194,12 @@ or `MeterRefusedError`) and `limit_reached`. Check `error_type` for every failed
 `run_error_type` for the cause. Users see a fixed text per reason from
 `ConversationPresentation.failure_messages`, never the run's error.
 
+A run a model provider ended because it rejected the service's credentials (HTTP 401 or 403) has
+the reason `provider_credentials_rejected` (0.2.0b6), `retryable: false`, and a text saying an
+administrator must update them, instead of the generic "please try again". Its `run.failed`
+event also carries the provider error's `error_kind` (`authentication` or `authorization`) and
+`retryable`, as does every run that a provider error ended.
+
 ## Restarts
 
 With `runtime.recover_incomplete_runs: true` (the default), `container.astart()` runs

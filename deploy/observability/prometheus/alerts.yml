@@ -196,6 +196,20 @@ groups:
           summary: "{{ $labels.provider }}/{{ $labels.model }} calls fail with {{ $labels.error_kind }} ({{ $labels.job }})"
           runbook_url: https://github.com/AlgenAI/algen-agent-runtime/blob/main/docs/operations.md#runbooks
 
+      - alert: AlgenRuntimeModelCredentialsRejected
+        # A provider answering 401/403: its key was revoked or lacks access, and every call to it
+        # fails until an administrator replaces it. /health/ready reports the provider down with
+        # the same reason (0.2.0b6).
+        expr: |
+          sum by (job, provider, error_kind) (rate(algen_agent_runtime_model_calls_total{outcome="error", error_kind=~"authentication|authorization"}[5m]))
+          > 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.provider }} rejects the service's credentials ({{ $labels.error_kind }}, {{ $labels.job }})"
+          runbook_url: https://github.com/AlgenAI/algen-agent-runtime/blob/main/docs/operations.md#runbooks
+
       - alert: AlgenRuntimeToolErrors
         # tune: a quarter of a tool's calls failing or erroring.
         expr: |
