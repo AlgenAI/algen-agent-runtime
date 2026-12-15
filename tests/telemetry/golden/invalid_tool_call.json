@@ -574,6 +574,7 @@
           "agent.run.input_chars": "int",
           "agent.run.input_tokens": "int",
           "agent.run.mode": "str",
+          "agent.run.model_call_failures": "int",
           "agent.run.model_calls": "int",
           "agent.run.outcome": "completed",
           "agent.run.output_chars": "int",

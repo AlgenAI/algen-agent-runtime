@@ -576,7 +576,7 @@
         },
         "name": "agent.run",
         "parent": null,
-        "status": "UNSET"
+        "status": "ERROR"
       },
       {
         "attributes": {

@@ -64,11 +64,11 @@ def record_exception(span: Any, exc: BaseException, *, status: bool = True) -> N
     attributes = exception_attributes(exc)
     description = exception_description(exc)
     # A Traccia span wraps an OpenTelemetry span; its own record_exception writes the raw text.
+    # Recorded once, on the inner span: Traccia's add_event forwards to the same span, so adding
+    # it there as well showed every error twice (#168).
     inner = getattr(span, "_otel_span", None)
     try:
         if inner is not None:
-            if isinstance(getattr(span, "events", None), list):
-                span.add_event("exception", {"exception.type": type(exc).__name__, **attributes})
             inner.record_exception(exc, attributes=attributes)
             if not status:
                 return

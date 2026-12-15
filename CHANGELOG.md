@@ -41,6 +41,15 @@ host code are listed in the `algen-runtime-host` skill
 
 ### Fixed
 
+- **A run that fails looks failed in its trace** (#168). The `agent.run` span's status is `ERROR`
+  when the run ends `failed` or `timed_out`, with the run's masked error as its description; it
+  was unset, which Traccia and other exporters report as OK. `agent.run.model_call_failures` counts
+  the model call attempts that ended in a provider error or a rejected response, so "no model call"
+  and "one call that failed" differ (`agent.run.model_calls` still counts answers only). A failed
+  `agent.model.call` span is now `span.type=LLM` with the requested vendor and model
+  (`llm.vendor`, `llm.model`, `gen_ai.request.model`). An exception is recorded once on a Traccia
+  span, not twice. Dashboards or alerts that count `agent.run` spans with status `ERROR` will now
+  see failed runs.
 - **Traccia policies were never evaluated** (#160, #180). With `governance_enabled: true` no run,
   model call or tool call reached Traccia's policy enforcement point: nothing called `govern()`,
   the run scope left Traccia's per-call checks off, and those checks live only in Traccia's patched
