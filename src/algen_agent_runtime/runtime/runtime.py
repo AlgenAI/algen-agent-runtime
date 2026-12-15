@@ -5047,9 +5047,10 @@ class AgentRuntime:
         if target in PAUSED_STATUSES or target in TERMINAL_STATUSES:
             # A paused run gets fresh credentials on resume; an ended run needs none.
             self._credentials.pop(state.id, None)
-        if target in TERMINAL_STATUSES:
-            self._principals.pop(state.id, None)
             self._streamed_steps.pop(state.id, None)
+        if target in TERMINAL_STATUSES:
+            # A paused run keeps its principal for a resume in this process.
+            self._principals.pop(state.id, None)
         if target in TERMINAL_STATUSES:
             self._event_overflow.discard(state.id)
         if target in TERMINAL_STATUSES and state.pending_steering:

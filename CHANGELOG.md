@@ -32,6 +32,10 @@ host code are listed in the `algen-runtime-host` skill
   ran. Check the agent's policies in Traccia before upgrading a governed deployment.
   `governance_agent_id`, when set, is also the Traccia agent id on the run's spans, and
   `governance_fail_open` is sent to Traccia as `policy_fail_mode` (`open` / `closed`).
+- **Run principals and rolling upgrades.** A run started with `RunRequest.principal` checkpoints
+  `RunState.principal`, which 0.2.0b5 replicas cannot load. Finish a rolling upgrade before hosts
+  pass principals. Conversation turns and workflow agent steps do not take a principal yet: their
+  tools still run with the agent's permissions alone.
 
 ### You can now remove
 

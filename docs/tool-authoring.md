@@ -327,12 +327,18 @@ async def search_documents(query: str, context: ToolContext) -> list[Hit]:
   ends, so an approval or clarification resumed there needs nothing. Resumed in another process,
   or recovered after a restart, the run's tools act for a principal with the stored id and no
   permissions until `resume(..., principal=...)` passes it again (with the same `id`; its roles
-  and permissions may have changed).
+  and permissions may have changed). Recovery does not wait for that: a run that was `running`
+  when its process stopped is driven again at once, and each tool call that needs a permission
+  is refused (the model gets the refusal) until the run pauses and is resumed with the
+  principal. Runs paused for approval, input or credentials are unaffected: they wait for
+  `resume`.
 - **Delegation.** `core.subagent` passes the principal to the child run.
 - **Caching.** A call made with a principal is cached per principal (its id and fingerprint join
   the cache key at every scope), so one user is never served another's cached result.
-- Conversation turns (`ConversationService`) and workflow agent steps do not take a principal
-  yet; start such runs with `Runtime.start` when the user's permissions must apply.
+- **Not yet: conversation turns and workflow agent steps.** `ConversationService` turns and
+  workflow agent steps do not take a principal yet, so their tools run with the agent's
+  `tool_permissions` alone, as before 0.2.0b6. Start such runs with `Runtime.start` when the
+  user's permissions must apply.
 
 ## Prechecks
 

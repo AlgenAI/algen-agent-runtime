@@ -327,3 +327,44 @@ async def test_a_delegated_child_run_acts_for_the_same_principal() -> None:
         if run.request.parent_run_id == result.run_id
     ]
     assert child.principal == principal.reference()
+
+
+async def test_a_paused_run_forgets_the_step_it_streamed() -> None:
+    # Pausing clears the run's streamed step, as before principals: a resumed run must not
+    # retract text from a step before the pause.
+    from test_stream_text_guard import ChunkedProvider  # type: ignore[import-not-found]
+
+    from algen_agent_runtime.types.contracts import (
+        FinishReason,
+        Message,
+        ModelResponse,
+        Role,
+        ToolCall,
+    )
+
+    preamble = ModelResponse(
+        message=Message.text(Role.ASSISTANT, "Let me check the documents first."),
+        tool_calls=(ToolCall(name="docs.search", arguments={}),),
+        finish_reason=FinishReason.TOOL_CALLS,
+        model="deterministic",
+        provider="mock",
+    )
+    runtime = make_runtime(
+        ChunkedProvider([preamble, "done"]),
+        make_agent(enabled_tools=frozenset({"docs.search"}), tool_permissions={"docs.read"}),
+    )
+    runtime.tools.register(_docs_tool([], approval=True))
+    principal = RunPrincipal(id="alice", permissions=frozenset({"docs.read"}))
+    request = _request(principal).model_copy(update={"stream": True})
+    state = await runtime.start(request)
+    for _ in range(400):
+        state = await runtime.status(state.id, "t")
+        if state.status == RunStatus.AWAITING_APPROVAL:
+            break
+        await asyncio.sleep(0.005)
+    assert state.status == RunStatus.AWAITING_APPROVAL
+    events = list(await runtime.events.history(state.id))
+    assert any(event.type == "model.delta" for event in events)
+
+    assert state.id not in runtime._streamed_steps
+    await runtime.shutdown(grace_seconds=5)
