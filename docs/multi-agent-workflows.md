@@ -80,6 +80,32 @@ Agent nodes can use a registered `input_builder` or a declarative `input_templat
 bounded `max_iterations` plus `loop_until`. Hosts such as Studio can supply `agent_runner` to retain
 their own live-event and history integration without replacing Runtime scheduling semantics.
 
+**An agent runner for the service and its routes** (since 0.2.0b6). `MultiAgentWorkflowExecutor`
+has taken `agent_runner=` since 0.1; `WorkflowService(settings, container, agent_runner=...)` and
+`create_app(settings, container, workflow_agent_runner=...)` now take one too, and give it to every
+executor they build: for runs the `/v1/workflows` routes start, for resumed and answered runs, and
+for runs the container recovers after a restart. Use it for a deterministic or offline mode (the
+hiring agent's), so the service's routes, approvals, recovery and draining apply instead of driving
+the executor yourself. Up to 0.2.0b5 the service always used the container's Runtime. The runner is
+`async (request, hook_context) -> result`, where `result` has `run_id`, `status`, `output` and
+`error`, like a `RunResult`:
+
+```python
+from types import SimpleNamespace
+
+from algen_agent_runtime.api.app import create_app
+from algen_agent_runtime.types.contracts import RunStatus
+
+
+async def offline_agent(request, context):
+    answer = canned_answers[(context.node.id, request.input)]
+    return SimpleNamespace(run_id=f"offline-{context.node.id}", status=RunStatus.COMPLETED,
+                           output=answer, error=None)
+
+
+app = create_app(settings, workflow_agent_runner=offline_agent if offline else None)
+```
+
 Nodes may also declare `resources`: secret-free references to Runtime tools, query sources,
 retrieval indexes, memory, caches, stores, telemetry, or application services. A reference records
 the resource kind, configured name, access mode, and optional description. It documents the

@@ -106,6 +106,7 @@ from algen_agent_runtime.types.contracts import (
     RunRequest,
     utc_now,
 )
+from algen_agent_runtime.workflows.contracts import WorkflowAgentRunner
 from algen_agent_runtime.workflows.service import WorkflowService
 
 
@@ -326,7 +327,15 @@ def _check_api_settings(api: ApiSettings) -> None:
 def create_app(
     settings: AppSettings | None = None,
     container: Container | None = None,
+    *,
+    workflow_agent_runner: WorkflowAgentRunner | None = None,
 ) -> FastAPI:
+    """The Runtime's HTTP API.
+
+    ``workflow_agent_runner`` (since 0.2.0b6) runs the agent steps of the workflows the
+    ``/v1/workflows`` routes start, resume and recover, in place of the Runtime (see
+    ``WorkflowService(agent_runner=...)``).
+    """
     resolved = settings or AppSettings()
     _check_api_settings(resolved.api)
     dependencies = container or build_container(resolved)
@@ -352,7 +361,7 @@ def create_app(
     configure_logging()
 
     stream_slots = _StreamSlots(resolved.api.max_streams_per_principal)
-    workflows = WorkflowService(resolved, dependencies)
+    workflows = WorkflowService(resolved, dependencies, agent_runner=workflow_agent_runner)
     # The container recovers, expires and drains the runs this service starts.
     dependencies.attach_workflows(workflows)
 

@@ -42,6 +42,7 @@ from algen_agent_runtime.security.network import create_safe_http_client
 from algen_agent_runtime.types.contracts import RunAttachment
 from algen_agent_runtime.workflows.contracts import (
     TOOL_HANDLER_PREFIX,
+    WorkflowAgentRunner,
     WorkflowExecutionState,
     WorkflowManifest,
     WorkflowStatus,
@@ -72,8 +73,19 @@ INTERRUPTED = {WorkflowStatus.PENDING, WorkflowStatus.RUNNING}
 class WorkflowService:
     """Starts and continues the configured workflows for API callers."""
 
-    def __init__(self, settings: AppSettings, container: Any) -> None:
+    def __init__(
+        self,
+        settings: AppSettings,
+        container: Any,
+        *,
+        agent_runner: WorkflowAgentRunner | None = None,
+    ) -> None:
+        """``agent_runner`` (since 0.2.0b6) runs every agent step of the workflows this service
+        starts, resumes and recovers, in place of the container's Runtime: for a deterministic
+        or offline mode. It is given to each executor the service builds, as
+        ``MultiAgentWorkflowExecutor(agent_runner=...)`` takes it."""
         self._settings, self._container = settings, container
+        self._agent_runner = agent_runner
         self._loaded: list[LoadedHookProvider] = []
         self._hooks: dict[str, WorkflowHookRegistry] = {}
         self._registry: WorkflowRegistry | None = None
@@ -409,6 +421,7 @@ class WorkflowService:
             store=self._container.workflow_checkpoints,
             workflow_registry=self._registry,
             interrupted=lambda: self._draining,
+            agent_runner=self._agent_runner,
         )
 
     async def _load_hooks(self) -> None:

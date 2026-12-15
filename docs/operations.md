@@ -2890,6 +2890,38 @@ can be disabled when an external schema-management process owns it.
 
 Cancellation is cooperative for provider/tool adapters. Keep adapter timeouts lower than run deadlines. Graceful shutdown should stop accepting runs, cancel active tasks, flush telemetry, and leave resumable checkpoints.
 
+## Sealing a host's own secrets (`AesGcmCipher`)
+
+A host that stores secrets of its own (a user's mail refresh token, a legacy DSN) can seal them with
+the cipher the Runtime uses for MCP OAuth tokens, instead of a helper of its own. Public since
+0.2.0b6 in `algen_agent_runtime.security`; it needs the `encryption` extra
+(`pip install 'algen-agent-runtime[encryption]'`).
+
+- **Sealing.** `AesGcmCipher` is AES-256-GCM with a random nonce per value. `encrypt(plaintext,
+  associated_data)` returns text you can store; `decrypt(sealed, associated_data)` returns the bytes.
+  `associated_data` binds the value to its row: a value copied to another tenant's or user's row
+  fails with `DecryptionError` (as do a wrong key and tampering), which says nothing about the
+  contents.
+- **Keys.** Keys are `env://` references to a base64 32-byte key; `generate_key()` makes one.
+  Never put a key in configuration or code.
+- **Rotation.** Put the new key first and the old ones under `previous`: the first key seals, every
+  key opens. `needs_rotation(sealed)` says whether a value was sealed with an older key, so you
+  re-seal it when you read it; once no value needs the old key, drop it.
+- **Another cipher.** `SecretCipher` is the protocol (`encrypt` / `decrypt`) a KMS-backed cipher
+  implements.
+
+```python
+from algen_agent_runtime.security import AesGcmCipher
+
+cipher = AesGcmCipher.from_references("env://HRMS_SECRET_KEY", previous=["env://HRMS_SECRET_KEY_2026"])
+row = f"tenant={tenant_id};user={user_id};secret=outlook_refresh".encode()
+
+stored = cipher.encrypt(refresh_token.encode(), row)       # save `stored`
+token = cipher.decrypt(stored, row).decode()                # read it back
+if cipher.needs_rotation(stored):                           # sealed with the 2026 key
+    stored = cipher.encrypt(token.encode(), row)            # save the re-sealed value
+```
+
 ## Outbound HTTP and Egress Network Controls
 
 Outbound HTTP requests from tools (`core.http`, `remote_tool`) and remote model services (`HTTPModelService`) are guarded against Server-Side Request Forgery (SSRF) and DNS rebinding:
@@ -2910,7 +2942,22 @@ Outbound HTTP requests from tools (`core.http`, `remote_tool`) and remote model 
    - `allow_private_networks=True` can be passed to tools or `create_safe_http_client` when operating in internal VPCs or running local test harnesses. Never enable this flag on tools exposed to untrusted tenant prompts.
    - `core.http` (since 0.2.0b4) refuses every call while `security.allowed_http_hosts` is empty, unless `security.allow_any_public_host: true` says the model may reach any public host. Before, an empty list let it call any public host. **Upgrade:** list the hosts the agent needs in `allowed_http_hosts` (preferred), or set `allow_any_public_host: true` to keep the old behaviour. Declared `http_tools`, MCP and the other clients are unchanged. Its response body is read up to 200,000 bytes as it streams; a longer body is cut and the result has `truncated: true`.
 
-4. **Production Defense in Depth:**
+4. **The same checks in a host's own code** (public since 0.2.0b6). When the host fetches a URL a
+   user, a record or a model gave it (a résumé link, a webhook target), use the Runtime's client
+   instead of a plain `httpx.AsyncClient`, so the same refusals apply:
+
+   ```python
+   from algen_agent_runtime.security import create_safe_http_client, validate_outbound_url
+
+   await validate_outbound_url(url)  # PolicyDeniedError for a private, loopback or metadata address
+   async with create_safe_http_client(timeout=10, outbound=container.outbound) as client:
+       response = await client.get(url)  # the check is repeated on the address it connects to
+   ```
+
+   `allowed_hosts=(...)` limits the hosts; `outbound=` applies the deployment's egress proxy and TLS
+   identities. Up to 0.2.0b5 both lived only in the private `algen_agent_runtime.security.network`.
+
+5. **Production Defense in Depth:**
    - Application-layer IP pinning protects runtime execution, but a deployment-level egress firewall (e.g., Kubernetes `NetworkPolicy`, AWS Security Groups) or dedicated forward egress proxy (e.g., Envoy, Squid) remains the recommended defense-in-depth boundary for production deployments.
    - The Runtime can send all of its egress through such a proxy; see below.
 

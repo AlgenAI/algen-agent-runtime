@@ -45,6 +45,11 @@ When reviewing an existing host, look for these duplicates first:
   `CancelledError` and the run ends `cancelled` (`runtime.cancel`, `DELETE /v1/runs/{id}`);
 - a hand-written list of experimental adapters or settings: ask
   `algen_agent_runtime.stability.is_experimental(...)` (from 0.2.0b5).
+- imports from `algen_agent_runtime.security.network`, a Fernet helper for the host's own secrets,
+  a hand-written list of "message stored" conversation events, or a loop that drives
+  `MultiAgentWorkflowExecutor` to pass an `agent_runner`: from 0.2.0b6 use
+  `algen_agent_runtime.security` (`create_safe_http_client`, `AesGcmCipher`),
+  `MESSAGE_STORED_EVENT_TYPES` and `create_app(workflow_agent_runner=...)`;
 - a Traccia `govern()` wrapper around `runtime.run` or `runtime.start`: from 0.2.0b6
   `telemetry.traccia.governance_enabled` makes the Runtime check every run, model call and tool
   call with Traccia itself.

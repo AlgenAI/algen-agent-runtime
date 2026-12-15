@@ -39,6 +39,21 @@ host code are listed in the `algen-runtime-host` skill
   (the workaround in #160): the Runtime checks each run, model call and tool call itself. Keep one
   only around your own code that calls a model outside a Runtime run.
 
+- Imports from the private `algen_agent_runtime.security.network` (fly91-hrms fetches résumé links
+  with it): import `create_safe_http_client` and `validate_outbound_url` from
+  `algen_agent_runtime.security`. (#156)
+- A Fernet or other helper of your own for secrets the host stores (fly91-hrms's Outlook refresh
+  tokens and legacy DSNs): `AesGcmCipher` from `algen_agent_runtime.security`, with key rotation
+  (`previous=`, `needs_rotation`). Existing values need re-sealing once. (#156)
+- Hand-written lists of conversation events that mean a message was stored (the Traccia service's
+  `MESSAGE_EVENTS`): `MESSAGE_STORED_EVENT_TYPES` / `MESSAGE_SETTLED_EVENT_TYPES` in
+  `algen_agent_runtime.events.contracts`. (#156)
+- Fallbacks that read an uploader field (algen-hrms's `metadata["uploaded_by"]`, the auditor's mail
+  imports) to decide who may use an upload stored before 0.2.0b4: run
+  `algen-agent-runtime artifacts backfill-owners --from-metadata <key>` once. (#156)
+- Code that drives `MultiAgentWorkflowExecutor` itself only to pass an `agent_runner` (the hiring
+  agent's offline mode): `create_app(..., workflow_agent_runner=...)`. (#156)
+
 ### Fixed
 
 - **A run that fails looks failed in its trace** (#168). The `agent.run` span's status is `ERROR`
@@ -129,6 +144,19 @@ host code are listed in the `algen-runtime-host` skill
 - `GovernanceDeniedError` (a `PolicyDeniedError`) with `code` `governance.blocked`,
   `governance.approval_pending`, `governance.reshape_refused` or `governance.unavailable`;
   `run.failed` carries `reason: governance_denied` and the `code`.
+- `create_app(..., workflow_agent_runner=...)` and `WorkflowService(..., agent_runner=...)`: the
+  runner answers the agent steps of every workflow run the service starts, resumes or recovers,
+  for a deterministic or offline mode. (#156)
+- `algen-agent-runtime artifacts backfill-owners --tenant T --from-metadata KEY [--dry-run]
+  [--batch-size N]` and `backfill_artifact_owners(store, tenant_id, key, ...)` /
+  `OwnerAssignment` in `algen_agent_runtime.artifacts`: give artifacts stored before 0.2.0b4 (no
+  owner, no run) the owner a metadata key names, audited as `artifact.owner_assigned`. The memory,
+  PostgreSQL and S3 stores implement `assign_owners_from_metadata`. (#156)
+- `MESSAGE_STORED_EVENT_TYPES` and `MESSAGE_SETTLED_EVENT_TYPES` in
+  `algen_agent_runtime.events.contracts`. (#156)
+- `algen_agent_runtime.security` exports `create_safe_http_client`, `validate_outbound_url`,
+  `AesGcmCipher`, `DecryptionError`, `SecretCipher` and `generate_key`;
+  `AesGcmCipher.needs_rotation(sealed)` says whether a value was sealed with an older key. (#156)
 
 ## [0.2.0b5] - 2026-11-16
 
@@ -379,7 +407,9 @@ changes only.
    messages and workflow starts refuse an attachment the caller may not use, with the same error
    as a missing one. Rows written before 0.2.0b4 have no owner and fall back to their run's user;
    rows with neither need `artifacts:admin`. Grant `artifacts:admin` to operator tools that browse
-   all files. Hosts that store artifacts themselves should set `user_id`.
+   all files. Hosts that store artifacts themselves should set `user_id`. From 0.2.0b6,
+   `algen-agent-runtime artifacts backfill-owners --from-metadata <key>` gives rows with neither
+   their owner from a metadata key the host wrote (docs/artifacts.md).
 3. **Registering agents over HTTP needs `agents:admin` (security).** `POST /v1/agents` required
    only `agents:write`, and the registry is shared by every tenant, so a user in one tenant could
    register a higher version of another tenant's agent and take over its runs. It now needs

@@ -67,8 +67,33 @@ the route's scope is still required. `PATCH /v1/artifacts/{id}/status` stays ten
 **Artifacts stored before 0.2.0b4** have no owner (`user_id` is `None`; migration
 `023_artifact_owner.sql` adds the column without backfilling it). One with a `run_id` is visible
 to the user of that run; one without is visible only with `artifacts:admin`. They do not appear in
-a user's unfiltered listing. To hand old uploads back to their users, set
-`algen_agent_runtime_artifacts.user_id` from your own records.
+a user's unfiltered listing.
+
+To hand old uploads back to their users (since 0.2.0b6), name the metadata key your host wrote with
+the uploader's id at upload, such as algen-hrms's `uploaded_by`:
+
+```bash
+algen-agent-runtime artifacts backfill-owners --tenant acme --from-metadata uploaded_by --dry-run
+algen-agent-runtime artifacts backfill-owners --tenant acme --from-metadata uploaded_by
+```
+
+```python
+from algen_agent_runtime.artifacts import backfill_artifact_owners
+
+while assigned := await backfill_artifact_owners(
+    container.artifacts, "acme", "uploaded_by", audits=container.runtime.audits, actor_id="ops"
+):
+    print(f"{len(assigned)} artifacts now have their owner")
+```
+
+Only the tenant's artifacts with no owner **and no run** change (one with a run already belongs to
+the run's user), and only when the value, trimmed, is 1 to 256 characters. The command works in
+batches (`--batch-size`, default 500) until nothing is left and prints what it changed as JSON;
+`--dry-run` lists the first batch without changing anything. Each change is audited as
+`artifact.owner_assigned`. The memory, PostgreSQL and S3 stores support it
+(`assign_owners_from_metadata`); another store raises `CapabilityError`. **Use a key only your host
+wrote**, never one a user could set at upload, or a user could hand a file to someone else. Without
+such a key, set `algen_agent_runtime_artifacts.user_id` from your own records.
 
 **Attachments.** A run, conversation message or workflow start may attach only files its caller
 may use; another user's file is refused exactly like a missing one (`attachment '...' was not

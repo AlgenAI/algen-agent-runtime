@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
 
+from algen_agent_runtime.artifacts.ownership import OwnerAssignment
 from algen_agent_runtime.exceptions.errors import (
     ConfigurationError,
     ConflictError,
@@ -16,6 +17,7 @@ from algen_agent_runtime.exceptions.errors import (
 from algen_agent_runtime.observability.metrics import observe_postgres_pool
 from algen_agent_runtime.observability.metrics import record as record_metric
 from algen_agent_runtime.observability.safe_logging import runtime_logger
+from algen_agent_runtime.persistence.artifact_owners import assign_artifact_owners
 from algen_agent_runtime.persistence.naming import check_schema_name
 from algen_agent_runtime.persistence.quotas import (
     ResourceUsage,
@@ -673,6 +675,15 @@ class PostgresArtifactStore:
             tenant_id,
         )
         return str(result) != "DELETE 0"
+
+    async def assign_owners_from_metadata(
+        self, tenant_id: str, metadata_key: str, *, dry_run: bool = False, limit: int = 1000
+    ) -> tuple[OwnerAssignment, ...]:
+        """See :func:`algen_agent_runtime.artifacts.backfill_artifact_owners`. Covers the
+        tenant's rows of every storage backend, which share one table."""
+        return await assign_artifact_owners(
+            self._database, tenant_id, metadata_key, dry_run=dry_run, limit=limit
+        )
 
     async def purge_expired(self, *, limit: int = 1000) -> int:
         result = await self._database.execute(
