@@ -1,6 +1,32 @@
 {
   "audits": [
     {
+      "action": "model.call",
+      "keys": [
+        "action",
+        "actor_id",
+        "id",
+        "metadata",
+        "outcome",
+        "resource_id",
+        "schema_version",
+        "tenant_id",
+        "timestamp"
+      ],
+      "metadata": {
+        "attempt": "int",
+        "error_kind": "str",
+        "error_type": "str",
+        "max_attempts": "int",
+        "model": "str",
+        "profile": "str",
+        "provider": "str",
+        "step_id": "str",
+        "usage": "null"
+      },
+      "outcome": "failed"
+    },
+    {
       "action": "policy.decision",
       "keys": [
         "action",

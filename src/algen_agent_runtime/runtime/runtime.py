@@ -1929,7 +1929,7 @@ class AgentRuntime:
             update={"retry_policy": agent.retry_policy.model_copy(update={"max_attempts": 1})}
         )
         profiles = (agent.default_model, *agent.fallback_models)
-        response = await self._model_with_retry(state, once, request, profiles, step_id)
+        response, attempt = await self._model_with_retry(state, once, request, profiles, step_id)
         text = await self._guard_answer(
             "after_model", response.message.text_content, state, {"agent": agent, "tool_calls": ()}
         )
@@ -1964,7 +1964,7 @@ class AgentRuntime:
             "model.call",
             "completed",
             f"{response.provider}/{response.model}",
-            {"step_id": step_id, "usage": response.usage.model_dump(mode="json")},
+            self._completed_call_metadata(step_id, response, attempt, cache_hit=False),
         )
         # Verified like any answer, but with no repair turn: that would be another call.
         no_repair = agent.model_copy(
@@ -2613,7 +2613,7 @@ class AgentRuntime:
             if requested.model:
                 span.set_attribute("llm.model", requested.model)
                 span.set_attribute("gen_ai.request.model", requested.model)
-            response, cache_hit = await self._model_response(
+            response, cache_hit, attempt = await self._model_response(
                 state, agent, request, profiles, action.id
             )
             span.set_attribute("span.type", "LLM")
@@ -2698,7 +2698,7 @@ class AgentRuntime:
             "model.call",
             "completed",
             f"{response.provider}/{response.model}",
-            {"step_id": action.id, "usage": response.usage.model_dump(mode="json")},
+            self._completed_call_metadata(action.id, response, attempt, cache_hit=cache_hit),
         )
         await self._transition(state, RunStatus.PLANNING)
 
@@ -2709,9 +2709,14 @@ class AgentRuntime:
         request: ModelRequest,
         profiles: Sequence[Any],
         step_id: str,
-    ) -> tuple[ModelResponse, bool]:
+    ) -> tuple[ModelResponse, bool, int | None]:
+        """The response, whether it came from the cache, and the attempt that produced it (None
+        for a cache hit, which made no call)."""
         if self.cache is None or request.stream or request.raw_response_enabled:
-            return await self._model_with_retry(state, agent, request, profiles, step_id), False
+            response, attempt = await self._model_with_retry(
+                state, agent, request, profiles, step_id
+            )
+            return response, False, attempt
         material = {
             "agent": agent.key,
             "request": request.model_dump(
@@ -2728,11 +2733,14 @@ class AgentRuntime:
             authorization_fingerprint=state.request.metadata.get("authorization_fingerprint"),
         )
 
+        attempts: list[int] = []
+
         async def generate() -> dict[str, Any]:
-            generated = ModelResponse.model_validate(
-                await self._model_with_retry(state, agent, request, profiles, step_id)
+            generated, attempt = await self._model_with_retry(
+                state, agent, request, profiles, step_id
             )
-            return generated.model_dump(mode="json")
+            attempts.append(attempt)
+            return ModelResponse.model_validate(generated).model_dump(mode="json")
 
         value, hit = await self.cache.get_or_set_json(
             "model_responses",
@@ -2756,7 +2764,7 @@ class AgentRuntime:
                     },
                 }
             )
-        return response, hit
+        return response, hit, (attempts[-1] if attempts and not hit else None)
 
     async def _model_with_retry(
         self,
@@ -2765,8 +2773,14 @@ class AgentRuntime:
         request: ModelRequest,
         profiles: Sequence[Any],
         step_id: str,
-    ) -> Any:
+    ) -> tuple[Any, int]:
+        """The validated response and the attempt (from 1) that produced it.
+
+        Every attempt that does not complete is audited as ``model.call`` with outcome
+        ``retried`` or ``failed`` (``_audit_model_attempt``); the caller audits the completed one.
+        """
         last_error: Exception | None = None
+        max_attempts = agent.retry_policy.max_attempts
         profiles = run_attachments.with_capabilities(
             profiles,
             run_attachments.required_capabilities(
@@ -2776,7 +2790,9 @@ class AgentRuntime:
                 if isinstance(block, FileBlock)
             ),
         )
-        for attempt in range(agent.retry_policy.max_attempts):
+        for attempt in range(max_attempts):
+            # The usage of a response this attempt received and then rejected, for its audit.
+            attempt_usage: TokenUsage | None = None
             meter_call = self._meter_call(
                 state, agent, step_id=step_id, purpose="step", attempt=attempt
             )
@@ -2836,6 +2852,7 @@ class AgentRuntime:
                         completed = completed.model_copy(
                             update={"message": Message.text(Role.ASSISTANT, "".join(text_parts))}
                         )
+                    attempt_usage = completed.usage
                     await self._check_response_size(state, agent, completed)
                     try:
                         validated = self._validate_model_completion(completed, request)
@@ -2845,13 +2862,14 @@ class AgentRuntime:
                     if guard is not None:
                         # The text held back until the end of the response.
                         await self._emit_stream_text(state, guard, step_id, final=True)
-                    return validated
+                    return validated, attempt + 1
                 response = await self.router.generate(
                     wire, profiles, agent.model_allowlist, meter_call=meter_call
                 )
+                attempt_usage = response.usage
                 await self._check_response_size(state, agent, response)
                 try:
-                    return self._validate_model_completion(response, request)
+                    return self._validate_model_completion(response, request), attempt + 1
                 except ProviderError:
                     self._record_model_usage(state, response)
                     raise
@@ -2862,10 +2880,33 @@ class AgentRuntime:
                 await self._retract_stream(state, "model_error")
                 if isinstance(exc, InvalidToolCallError):
                     await self._invalid_tool_call(state, exc, profiles[0], step_id, attempt)
-                if not exc.retryable or attempt + 1 >= agent.retry_policy.max_attempts:
+                if not exc.retryable or attempt + 1 >= max_attempts:
+                    await self._audit_model_attempt(
+                        state,
+                        profiles,
+                        step_id,
+                        attempt,
+                        max_attempts,
+                        "failed",
+                        exc,
+                        attempt_usage,
+                    )
                     break
                 # Rejected completions are already charged; respect deterministic run ceilings.
-                self._enforce_budget(state, agent)
+                try:
+                    self._enforce_budget(state, agent)
+                except Exception:
+                    await self._audit_model_attempt(
+                        state,
+                        profiles,
+                        step_id,
+                        attempt,
+                        max_attempts,
+                        "failed",
+                        exc,
+                        attempt_usage,
+                    )
+                    raise
                 if exc.error_kind == ErrorKind.INVALID_RESPONSE and "output-token limit" in str(
                     exc
                 ):
@@ -2875,6 +2916,16 @@ class AgentRuntime:
                     )
                     next_limit = min(max(current_limit + 256, current_limit * 2), remaining_tokens)
                     if next_limit <= current_limit:
+                        await self._audit_model_attempt(
+                            state,
+                            profiles,
+                            step_id,
+                            attempt,
+                            max_attempts,
+                            "failed",
+                            exc,
+                            attempt_usage,
+                        )
                         break
                     request = request.model_copy(update={"max_output_tokens": next_limit})
                     await self._audit(
@@ -2888,6 +2939,9 @@ class AgentRuntime:
                             "next_output_limit": next_limit,
                         },
                     )
+                await self._audit_model_attempt(
+                    state, profiles, step_id, attempt, max_attempts, "retried", exc, attempt_usage
+                )
                 state.summary = state.summary.model_copy(
                     update={"retries": state.summary.retries + 1}
                 )
@@ -2913,8 +2967,74 @@ class AgentRuntime:
                 )
                 await asyncio.sleep(delay)
                 await self._transition(state, RunStatus.INVOKING_MODEL)
+            except Exception as exc:
+                # Anything else ends the call (a response over the size limit, a refused
+                # reservation, an output policy on streamed text, no healthy candidate).
+                await self._audit_model_attempt(
+                    state, profiles, step_id, attempt, max_attempts, "failed", exc, attempt_usage
+                )
+                raise
         assert last_error is not None
         raise last_error
+
+    async def _audit_model_attempt(
+        self,
+        state: RunState,
+        profiles: Sequence[Any],
+        step_id: str,
+        attempt: int,
+        max_attempts: int,
+        outcome: str,
+        error: Exception,
+        usage: TokenUsage | None,
+    ) -> None:
+        """Audit one model call attempt that did not complete, as ``retried`` or ``failed``.
+
+        The provider and model are the attempt's first candidate: the first profile that names
+        both, since the router skips one that does not (it may also have tried the fallbacks
+        after it). When no profile names both, no model was called and the record names the
+        first profile (``profile:<name>``). The error is recorded by kind and class only, never
+        its text, which can quote the prompt or the provider's response.
+        """
+        profile = next((item for item in profiles if item.provider and item.model), profiles[0])
+        kind = error.error_kind if isinstance(error, AlgenAgentRuntimeError) else ErrorKind.UNKNOWN
+        resource = (
+            f"{profile.provider}/{profile.model}"
+            if profile.provider and profile.model
+            else f"profile:{profile.name}"
+        )
+        await self._audit(
+            state,
+            "model.call",
+            outcome,
+            resource,
+            {
+                "step_id": step_id,
+                "profile": profile.name,
+                "attempt": attempt + 1,
+                "max_attempts": max_attempts,
+                "provider": profile.provider,
+                "model": profile.model,
+                "error_kind": kind.value,
+                "error_type": type(error).__name__,
+                "usage": usage.model_dump(mode="json") if usage is not None else None,
+            },
+        )
+
+    @staticmethod
+    def _completed_call_metadata(
+        step_id: str, response: Any, attempt: int | None, *, cache_hit: bool
+    ) -> dict[str, Any]:
+        """The ``model.call`` ``completed`` audit metadata: ``step_id`` and ``usage`` as before,
+        with the attempt that answered (None for a cache hit), its provider and model."""
+        return {
+            "step_id": step_id,
+            "usage": response.usage.model_dump(mode="json"),
+            "attempt": attempt,
+            "provider": response.provider,
+            "model": response.model,
+            "cache_hit": cache_hit,
+        }
 
     @staticmethod
     def _repair_request(results: Sequence[Any]) -> Message:

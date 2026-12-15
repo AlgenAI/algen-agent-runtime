@@ -1280,6 +1280,30 @@ limiter authenticates it before the route does. Clients get a generic answer (a 
 `invalid bearer token`, 401 with `WWW-Authenticate: Bearer error="invalid_token"`; unavailable
 keys or revocation store are 503); the specific reason is only in the audit.
 
+### Model call audit records
+
+Every attempt at a model call in a run step is audited as `model.call`, under the run's tenant and
+user, with `resource_id` `<provider>/<model>`. Before, only a completed call was, so a call that
+failed, or failed and was retried, left no audit record. Not in 0.2.0b5 or earlier.
+
+| Outcome | When | Metadata |
+| --- | --- | --- |
+| `completed` | the call answered (once per step, after the output policies, as before) | `step_id`, `usage` (as before); `attempt` (from 1; None when the response came from the model-response cache), `provider`, `model` (the ones that answered), `cache_hit` |
+| `retried` | the attempt failed with a retryable error and the run retries it (the `model.retrying` run event follows) | `step_id`, `attempt`, `max_attempts`, `provider`, `model`, `error_kind`, `error_type`, `usage` |
+| `failed` | the attempt failed and the call ends: an error that is not retryable, the last attempt, an exhausted budget, a response over the size limit, no healthy candidate | the same as `retried` |
+
+On `retried` and `failed`, `provider` and `model` are the step's first candidate: the first
+profile that names both, since the router skips a profile that leaves the choice to capabilities
+(the router may also have tried its fallbacks within the attempt). `profile` is that profile's
+name; when no profile names a provider and model, no model was called, `provider` and `model` are
+None and `resource_id` is `profile:<name>`. `error_kind` is the `ErrorKind` value
+(`unknown` for an error that is not a Runtime error), `error_type` the exception's class name,
+and `usage` the token usage of a response the Runtime received and then rejected (cut off at the
+output-token limit, blocked by a content filter, empty where a schema was required), otherwise
+None. The error text is never recorded: a provider's message can quote the prompt or its own
+response. A cancelled call is not audited as an attempt. If the audit store fails while a failed
+attempt is recorded, the run fails with the store's error, as it does for a completed call.
+
 ## Resumable execution budgets
 
 `max_steps`, token, cost, and latency budgets remain important loop and spend controls. For

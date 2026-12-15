@@ -156,6 +156,10 @@
         "timestamp"
       ],
       "metadata": {
+        "attempt": "int",
+        "cache_hit": "bool",
+        "model": "str",
+        "provider": "str",
         "step_id": "str",
         "usage": {
           "cache_write_tokens": "int",
@@ -181,6 +185,10 @@
         "timestamp"
       ],
       "metadata": {
+        "attempt": "int",
+        "cache_hit": "bool",
+        "model": "str",
+        "provider": "str",
         "step_id": "str",
         "usage": {
           "cache_write_tokens": "int",
