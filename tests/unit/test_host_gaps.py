@@ -301,6 +301,58 @@ def test_the_cli_backfills_in_batches_and_prints_what_changed(
     assert [event.actor_id for event in asyncio.run(audits.list("acme"))] == ["cli", "cli"]
 
 
+def test_the_cli_keeps_going_after_a_short_batch(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # On PostgreSQL a concurrent backfill can make a batch short (rows it claimed first drop
+    # out), so only an empty batch ends the loop.
+    from algen_agent_runtime import cli
+    from algen_agent_runtime.artifacts.ownership import OwnerAssignment
+
+    replies = [
+        (OwnerAssignment("a1", "acme", "ana"),),
+        (OwnerAssignment("a2", "acme", "ana"), OwnerAssignment("a3", "acme", "bo")),
+        (),
+    ]
+    calls: list[int] = []
+
+    async def backfill(*_: Any, limit: int, **__: Any) -> tuple[OwnerAssignment, ...]:
+        calls.append(limit)
+        return replies.pop(0)
+
+    async def aclose() -> None:
+        return None
+
+    container = SimpleNamespace(
+        artifacts=object(), runtime=SimpleNamespace(audits=None), aclose=aclose
+    )
+    monkeypatch.setattr(
+        "algen_agent_runtime.orchestration.container.build_container", lambda settings: container
+    )
+    monkeypatch.setattr(
+        "algen_agent_runtime.artifacts.ownership.backfill_artifact_owners", backfill
+    )
+    monkeypatch.setattr(cli, "_settings_from_config", lambda config: None)
+    args = cli.build_parser().parse_args(
+        [
+            "artifacts",
+            "backfill-owners",
+            "--tenant",
+            "acme",
+            "--from-metadata",
+            "by",
+            "--batch-size",
+            "2",
+        ]
+    )
+
+    assert cli._run_artifacts(args) == 0
+
+    assert calls == [2, 2, 2]
+    report = json.loads(capsys.readouterr().out)
+    assert [item["artifact_id"] for item in report["artifacts"]] == ["a1", "a2", "a3"]
+
+
 # --- 7. Conversation events that mean a message was stored --------------------------------
 
 
