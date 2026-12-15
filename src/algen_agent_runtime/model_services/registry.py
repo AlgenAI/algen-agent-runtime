@@ -17,6 +17,7 @@ from algen_agent_runtime.model_services.contracts import (
     ModelServiceRequest,
     ModelServiceResponse,
 )
+from algen_agent_runtime.model_services.http import HTTPModelService
 from algen_agent_runtime.observability.safe_spans import runtime_tracer
 
 
@@ -26,8 +27,11 @@ class ModelServiceRegistry:
     Provider-neutral predictive service router; intentionally separate from LLMs.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, offline: bool = False) -> None:
+        """``offline`` (``network.mode: offline``) refuses an ``HTTPModelService`` that is not
+        local: its requests do not pass the egress gate."""
         self._services: dict[tuple[str, str], ModelService] = {}
+        self._offline = offline
         self._tracer = runtime_tracer("algen_agent_runtime.model_services")
         self._counter = metrics.get_meter("algen_agent_runtime.model_services").create_counter(
             "algen_agent_runtime.model_service.calls"
@@ -37,6 +41,12 @@ class ModelServiceRegistry:
         key = (service.manifest.name, service.manifest.version)
         if key in self._services:
             raise ConfigurationError(f"model service {key[0]}@{key[1]} already exists")
+        if self._offline and isinstance(service, HTTPModelService) and not service.is_local:
+            raise ConfigurationError(
+                f"network.mode is offline: model service '{key[0]}@{key[1]}' is not local; serve "
+                "it on a loopback address, pass HTTPModelService(..., local=True) for a service "
+                "you run, or set network.mode: online"
+            )
         self._services[key] = service
 
     def discover(self, kind: ModelServiceKind | None = None) -> tuple[ModelServiceManifest, ...]:

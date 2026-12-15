@@ -122,16 +122,17 @@ class RemoteTlsSettings(_Strict):
 class NetworkSettings(_Strict):
     mode: Literal["online", "offline"] = Field(
         default="online",
-        description="offline: refuse at start every model provider, MCP HTTP server and "
-        "workflow notification webhook that is not local and every agent domain plugin not in "
-        "offline_plugins, and refuse at call time every model, MCP and HTTP tool call whose "
-        "destination is not local.",
+        description="offline: refuse at start every model provider, MCP HTTP server, workflow "
+        "notification webhook, remote_tool and HTTPModelService that is not local and every "
+        "agent domain plugin and host toolkit not in offline_plugins, and refuse at call time "
+        "every model, MCP and HTTP tool call whose destination is not local.",
     )
     offline_plugins: tuple[str, ...] = Field(
         default=(),
-        description="With mode: offline, the domain plugins you have checked call only local "
-        "destinations. The Runtime cannot see a plugin's own connections (a connector's HTTP, "
-        "IMAP, SMTP or database client), so offline refuses every other plugin at start.",
+        description="With mode: offline, the domain plugins and host toolkits you have checked "
+        "call only local destinations. The Runtime cannot see a plugin's own connections (a "
+        "connector's HTTP, IMAP, SMTP or database client), so offline refuses every other "
+        "plugin and toolkit at start.",
     )
     egress_proxy: EgressProxySettings | None = None
     remotes: dict[str, RemoteTlsSettings] = Field(

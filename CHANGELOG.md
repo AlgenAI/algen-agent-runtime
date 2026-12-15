@@ -13,6 +13,24 @@ host code are listed in the `algen-runtime-host` skill
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **Offline mode refuses more at start.** With `network.mode: offline`, `build_container` now
+  refuses a `Toolkit` passed in `additional_tools` that is not listed in `network.offline_plugins`,
+  and a `remote_tool` or `HTTPModelService` whose endpoint is not on a loopback host. List the
+  toolkits you have checked, and build a remote tool or model service on infrastructure you
+  control with `local=True`.
+
+### Security
+
+- `network.mode: offline` refuses what the egress gate cannot see: a host `Toolkit` not listed in
+  `network.offline_plugins` (its client is its own), and a `remote_tool` or `HTTPModelService`
+  that is neither on a loopback host nor built with the new `local=True`. `ToolRegistry` and
+  `ModelServiceRegistry` take `offline` and refuse such a tool or service when it is registered,
+  so one a plugin or host adds after start is refused too. What a listed plugin or toolkit, or a
+  plain `Tool` the host adds, does in its handler is still not checked; keep a network-level
+  egress policy as well. See [operations](docs/operations.md#egress-gate-and-offline-mode).
+
 ## [0.2.0b6] - 2026-12-15
 
 Governance, on-premises control and host gaps. Traccia policies are enforced on every run,
