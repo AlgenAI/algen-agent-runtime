@@ -439,7 +439,7 @@
         },
         "name": "agent.run",
         "parent": null,
-        "status": "UNSET",
+        "status": "ERROR",
         "without_common": [
           "governance.event_type",
           "policy.action",

@@ -232,6 +232,10 @@ from algen_agent_runtime.types.interfaces import (
 )
 from algen_agent_runtime.verification.verifiers import VerificationService
 
+# Run statuses whose agent.run span is marked ERROR: the run failed, rather than being cancelled
+# by someone or pausing.
+_FAILED_RUN_STATUSES = frozenset({RunStatus.FAILED, RunStatus.TIMED_OUT})
+
 # The limits budget.on_limit: summarize answers at; response_chars and events are not budgets
 # an answer can be made within.
 _SUMMARIZED_LIMITS = frozenset(
@@ -551,6 +555,9 @@ class AgentRuntime:
         # The step whose streamed response last sent model.delta text, by run id, until the
         # answer is delivered or that text is retracted (model.delta.retracted).
         self._streamed_steps: dict[str, str] = {}
+        # Model call attempts that failed in each run's current drive (a provider error or a
+        # rejected response), for the run span: summary.model_calls counts only answers.
+        self._model_call_failures: dict[str, int] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # Run, approval and guard metrics (OpenTelemetry; no-ops without a meter provider).
         self._run_metrics = RunMetrics(self._tasks)
@@ -1651,8 +1658,25 @@ class AgentRuntime:
                 with span_scope as span:
                     if state.trace_parent is None:
                         state.trace_parent = _current_trace_parent()
-                    await self._drive_observed(run_id, tenant_id, state, agent)
+                    try:
+                        await self._drive_observed(run_id, tenant_id, state, agent)
+                    finally:
+                        failures = self._model_call_failures.pop(run_id, 0)
                     current = await self._require_state(run_id, tenant_id)
+                    if failures:
+                        # Tells "no model call" apart from "one call that failed" (#168).
+                        span.set_attribute("agent.run.model_call_failures", failures)
+                    if current.status in _FAILED_RUN_STATUSES:
+                        # The run handled its error, so none left this span: say it failed, with
+                        # the run's masked error, instead of leaving the status unset (read as OK).
+                        description = (
+                            f"{current.error_type}: {current.error}"
+                            if current.error_type and current.error
+                            else current.error or current.status.value
+                        )
+                        self.observability.set_span_outcome(
+                            span, failed=True, description=description[:512]
+                        )
                     span.set_attribute("agent.run.status", current.status.value)
                     span.set_attribute("agent.run.step_count", current.step_count)
                     span.set_attribute("agent.run.model_calls", current.summary.model_calls)
@@ -2574,6 +2598,16 @@ class AgentRuntime:
                         [message.model_dump(mode="json") for message in request.messages]
                     ),
                 )
+            # An LLM span from the start, with the model asked for, so a call that fails is
+            # still found by model and provider (#168); the response's values replace these.
+            span.set_attribute("span.type", "LLM")
+            requested = agent.default_model
+            if requested.provider:
+                span.set_attribute("llm.vendor", requested.provider)
+                span.set_attribute("gen_ai.system", requested.provider)
+            if requested.model:
+                span.set_attribute("llm.model", requested.model)
+                span.set_attribute("gen_ai.request.model", requested.model)
             response, cache_hit = await self._model_response(
                 state, agent, request, profiles, action.id
             )
@@ -2818,6 +2852,7 @@ class AgentRuntime:
                     raise
             except ProviderError as exc:
                 last_error = exc
+                self._model_call_failures[state.id] = self._model_call_failures.get(state.id, 0) + 1
                 # Text this attempt streamed is not the answer: a retry streams its own.
                 await self._retract_stream(state, "model_error")
                 if isinstance(exc, InvalidToolCallError):

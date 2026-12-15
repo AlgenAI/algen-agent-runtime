@@ -1073,7 +1073,7 @@
         },
         "name": "agent.run",
         "parent": "agent.run",
-        "status": "UNSET"
+        "status": "ERROR"
       },
       {
         "attributes": {

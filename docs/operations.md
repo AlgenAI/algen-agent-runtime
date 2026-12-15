@@ -2679,6 +2679,18 @@ OpenTelemetry API.
 Every Runtime span carries a `span.type`: `agent`, `step`, `planning`, `context`, `policy_pipeline`,
 `guardrail`, `LLM`, `tool`, `verification`, `memory` or `cache`.
 
+**A failed run reads as failed** (since 0.2.0b6). A run handles its own errors, so none leaves its
+`agent.run` span; the span's status is set from the run instead: `ERROR` when the run ends `failed`
+or `timed_out`, with the run's masked error (`<error_type>: <error>`) as the description, and left
+unset otherwise (a completed, paused or cancelled run). Up to 0.2.0b5 it stayed unset, which
+exporters such as Traccia report as OK. `agent.run.model_call_failures` counts the model call
+attempts of that drive that ended in a provider error or a rejected response (`agent.run.model_calls`
+counts only answers), and is left out when there were none. An `agent.model.call` span is
+`span.type=LLM` with the requested `llm.vendor`, `llm.model` and `gen_ai.request.model` before the
+call is made, so a call the provider refused can still be found by model; the response's values
+replace them when it answers. Each exception is recorded once on a span (on a Traccia span it was
+recorded twice up to 0.2.0b5).
+
 #### Traccia policy enforcement (`governance_enabled`)
 
 Traccia's platform policies (Spend Cap, Model Boundary, Loop Cap, tool approvals) are opt-in and

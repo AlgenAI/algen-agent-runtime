@@ -327,7 +327,7 @@
         },
         "name": "agent.run",
         "parent": null,
-        "status": "UNSET",
+        "status": "ERROR",
         "without_common": [
           "governance.event_type",
           "policy.action",
@@ -642,8 +642,13 @@
           "agent.model.prepare_ms": "float",
           "agent.step.id": "str",
           "gen_ai.request.max_tokens": "int",
+          "gen_ai.request.model": "str",
+          "gen_ai.system": "str",
+          "llm.model": "str",
           "llm.request.message_count": "int",
-          "llm.request.tool_count": "int"
+          "llm.request.tool_count": "int",
+          "llm.vendor": "str",
+          "span.type": "LLM"
         },
         "name": "agent.model.call",
         "parent": "agent.step",
@@ -659,8 +664,7 @@
           "policy.source_sdk",
           "policy.subject_type",
           "policy.triggered",
-          "policy.triggered_count",
-          "span.type"
+          "policy.triggered_count"
         ]
       }
     ]
