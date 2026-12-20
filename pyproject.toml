@@ -68,7 +68,7 @@ redis = ["redis>=5,<9"]
 auth = ["PyJWT[crypto]>=2.9,<3"]
 mcp = ["mcp>=1.30.0,<2"]
 # AES-256-GCM for secrets kept at rest, such as MCP OAuth tokens in PostgreSQL.
-encryption = ["cryptography>=42,<51"]
+encryption = ["cryptography>=42,<52"]
 transformers = ["transformers>=4.44,<5", "torch>=2.4,<3"]
 traccia = ["traccia>=0.1.36,<0.2"]
 chroma = ["chromadb>=1.0,<2"]
