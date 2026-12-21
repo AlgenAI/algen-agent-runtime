@@ -70,7 +70,7 @@ mcp_servers:
 | `name` | `str` | *required* | Unique server identifier (`^[a-z0-9_.-]+$`). |
 | `transport` | `stdio`, `streamable_http`, `sse` | *required* | Transport mechanism. `streamable_http` is the modern standard; `sse` is retained for backwards compatibility. |
 | `required` | `bool` | `false` | If `true`, container startup fails if discovery or connection fails. If `false`, server degrades gracefully and records failure under `container.degraded_dependencies`. |
-| `allowed_tools` | `list[str]` | `["*"]` | Allowlist of tool names exposed to Runtime agents. |
+| `allowed_tools` | `list[str]` | `["*"]` | Allowlist of tool names exposed to Runtime agents. Prefer listing explicit tool names: `"*"` remains the default in `0.2` for compatibility, and triggers a warning in `algen-agent-runtime check` (`MCP_WILDCARD_ALLOWED_TOOLS`) and at tool discovery. |
 | `prefix` | `str` | `mcp.<name>.` | Prefix for registered tool names. |
 | `trust_tool_annotations` | `bool` | `false` | Whether to honor server-provided hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`). |
 | `tool_policies` | `dict[str, MCPToolPolicyOverride]` | `{}` | Operator-defined governance policy overrides per tool. |
@@ -81,9 +81,9 @@ mcp_servers:
 
 1. **`stdio`**: Spawns a local subprocess and communicates via standard input/output.
    - Requires `command: str` and optional `args: list[str]`.
-   - **Environment Isolation**: Subprocesses do not inherit ambient process environment variables. Only safe system keys (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TEMP`, `TMP`, `SYSTEMROOT`, or `security.sandbox.env_allowlist` when set) and explicit variables in `env` are passed.
+   - **Environment Isolation**: Subprocesses do not inherit ambient process environment variables. Only safe system keys (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TEMP`, `TMP`, `SYSTEMROOT`, or `security.sandbox.env_allowlist` when set) and explicit variables in `env` are passed. Leaving `env_allowlist` unset keeps these defaults in `0.2` for compatibility (including `HOME` and `SHELL`) and reports `MCP_STDIO_DEFAULT_ENV` in `algen-agent-runtime check`; set `env_allowlist` explicitly (for example `[PATH]` or `[]`) to narrow what the child inherits.
    - **Credentials in `env`**: a value may be `env://NAME`, resolved from the Runtime's environment when the server starts. From 0.2.0b4 a variable whose name names a credential (`GITHUB_TOKEN`, `API_KEY`, `DB_PASSWORD`; not `MAX_TOKENS`) must be an `env://` reference, and a literal value is refused when the settings load. Before 0.2.0b4 values were passed as written. See [A stdio server's `env`](operations.md#subprocess-and-mcp-stdio-sandboxing).
-   - **Sandbox**: `security.sandbox` (or the server's own `sandbox`, which replaces it) sets resource limits and an isolation wrapper such as `bwrap`; `security.sandbox.required: true` refuses to start a server without a wrapper. See [Subprocess and MCP stdio sandboxing](operations.md#subprocess-and-mcp-stdio-sandboxing).
+   - **Sandbox**: `security.sandbox` (or the server's own `sandbox`, which replaces it) sets resource limits and an isolation wrapper such as `bwrap`; `security.sandbox.required: true` refuses to start a server without a wrapper. Leaving `wrapper` unset reports `MCP_STDIO_NO_SANDBOX_WRAPPER` in `algen-agent-runtime check` (and logs a warning at connect time on non-POSIX platforms such as Windows, where POSIX resource limits, the sandbox launcher, process groups and the Linux/macOS wrappers are unavailable). See [Subprocess and MCP stdio sandboxing](operations.md#subprocess-and-mcp-stdio-sandboxing).
    - **Trust Boundary**: without a wrapper, `stdio` commands run with the Runtime user's access to files and network. They must only execute trusted operator-declared commands.
 2. **`streamable_http`**: Connects via HTTP using the official SDK v1 Streamable HTTP client.
    - Requires `url: str`.

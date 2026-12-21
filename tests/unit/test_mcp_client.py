@@ -777,3 +777,73 @@ async def test_mcp_real_inproc_fastmcp_suite() -> None:
             await fail_tool.execute({}, ctx)
     finally:
         await manager.close()
+
+
+def test_mcp_allowed_tools_warning() -> None:
+    wildcard_default = MCPStdioServerConfig(name="srv_default", command="cmd")
+    assert wildcard_default.allowed_tools_warning is not None
+    assert "srv_default" in wildcard_default.allowed_tools_warning
+
+    wildcard_explicit = MCPStdioServerConfig(
+        name="srv_wild", command="cmd", allowed_tools=frozenset({"echo", "*"})
+    )
+    assert wildcard_explicit.allowed_tools_warning is not None
+
+    explicit = MCPStdioServerConfig(
+        name="srv_explicit", command="cmd", allowed_tools=frozenset({"echo"})
+    )
+    assert explicit.allowed_tools_warning is None
+
+    empty = MCPStdioServerConfig(name="srv_empty", command="cmd", allowed_tools=frozenset())
+    assert empty.allowed_tools_warning is None
+
+
+@pytest.mark.asyncio
+async def test_mcp_discover_tools_logs_wildcard_warning(caplog: pytest.LogCaptureFixture) -> None:
+    fake_session = FakeMCPSession()
+
+    async def session_factory(config: Any, stack: Any) -> Any:
+        return fake_session
+
+    with caplog.at_level("WARNING", logger="algen_agent_runtime.mcp.client"):
+        explicit_mgr = MCPClientManager(
+            servers=(
+                MCPStdioServerConfig(
+                    name="explicit_srv", command="cmd", allowed_tools=frozenset({"echo"})
+                ),
+            ),
+            session_factory=session_factory,
+        )
+        await explicit_mgr.discover_tools()
+        assert not [r for r in caplog.records if "allowed_tools" in r.getMessage()]
+
+        wildcard_mgr = MCPClientManager(
+            servers=(MCPStdioServerConfig(name="wildcard_srv", command="cmd"),),
+            session_factory=session_factory,
+        )
+        await wildcard_mgr.discover_tools()
+        assert any(
+            "wildcard_srv" in r.getMessage() and "allowed_tools" in r.getMessage()
+            for r in caplog.records
+        )
+
+
+@pytest.mark.asyncio
+async def test_mcp_stdio_non_posix_without_wrapper_warns(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from algen_agent_runtime.mcp import client as mcp_client
+
+    monkeypatch.setattr(mcp_client, "POSIX", False)
+    monkeypatch.setitem(sys.modules, "mcp", None)
+    monkeypatch.setitem(sys.modules, "mcp.client.stdio", None)
+
+    manager = MCPClientManager((MCPStdioServerConfig(name="win_srv", command="echo"),))
+    with (
+        caplog.at_level("WARNING", logger="algen_agent_runtime.mcp.client"),
+        pytest.raises(PolicyDeniedError, match=r"pip install algen-agent-runtime\[mcp\]"),
+    ):
+        await manager.connect("win_srv")
+    assert any(
+        "win_srv" in r.getMessage() and "non-POSIX" in r.getMessage() for r in caplog.records
+    )

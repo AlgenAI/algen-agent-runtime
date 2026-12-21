@@ -31,6 +31,16 @@ host code are listed in the `algen-runtime-host` skill
   plain `Tool` the host adds, does in its handler is still not checked; keep a network-level
   egress policy as well. See [operations](docs/operations.md#egress-gate-and-offline-mode).
 
+### Added
+
+- `algen-agent-runtime check` warns on broad MCP defaults without breaking existing `0.2`
+  configurations: `MCP_WILDCARD_ALLOWED_TOOLS` when `allowed_tools` contains `"*"` (also logged
+  by `MCPClientManager.discover_tools` via `MCPServerConfigBase.allowed_tools_warning`),
+  `MCP_STDIO_DEFAULT_ENV` when a stdio server inherits the default environment (`env_allowlist`
+  unset), and `MCP_STDIO_NO_SANDBOX_WRAPPER` when a stdio server has no sandbox `wrapper`.
+  `MCPClientManager.connect` also logs a warning when starting a stdio server without a wrapper
+  on non-POSIX platforms such as Windows. (#173)
+
 ## [0.2.0b6] - 2026-12-15
 
 Governance, on-premises control and host gaps. Traccia policies are enforced on every run,

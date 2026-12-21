@@ -3228,6 +3228,13 @@ macOS); on Windows (`POSIX` false in `security/sandbox.py`):
 - children do not start in a new session, and a timeout or cancellation kills only the child,
   not processes it started.
 
+`algen-agent-runtime check` reports `MCP_STDIO_DEFAULT_ENV` for a stdio server with no explicit
+`env_allowlist` (it still inherits the `0.2` default list, including `HOME` and `SHELL`),
+`MCP_STDIO_NO_SANDBOX_WRAPPER` for a stdio server with no `wrapper` (also logged when connecting
+on non-POSIX platforms such as Windows), and `MCP_WILDCARD_ALLOWED_TOOLS` for any MCP server whose
+`allowed_tools` contains `"*"`. All three are warnings so existing `0.2` configurations continue
+to pass.
+
 Run untrusted stdio servers and `core.subprocess` on Linux with a wrapper.
 
 **A stdio server's `env`.** A value may be an `env://NAME` reference, resolved from the Runtime's
