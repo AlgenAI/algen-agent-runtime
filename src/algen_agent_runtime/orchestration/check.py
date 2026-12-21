@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 
 from algen_agent_runtime.config.settings import load_settings
 from algen_agent_runtime.exceptions.errors import ConfigurationError, ConflictError
+from algen_agent_runtime.mcp.contracts import MCPServerConfigBase, MCPStdioServerConfig
 from algen_agent_runtime.orchestration.container import SUPPORTED_PROVIDER_TYPES
 from algen_agent_runtime.orchestration.describe import (
     ComponentInventory,
@@ -27,6 +28,7 @@ from algen_agent_runtime.orchestration.validation import (
     closest,
     unknown_agent_components,
 )
+from algen_agent_runtime.security.sandbox import MCP_DEFAULT_ENV, SubprocessSandbox
 from algen_agent_runtime.workflows.contracts import (
     TOOL_HANDLER_PREFIX,
     WorkflowManifest,
@@ -182,7 +184,59 @@ def check_project(
             settings.workflows, settings.security.trusted_plugin_prefixes, profile=profile
         )
     )
+    found.extend(mcp_server_issues(settings.mcp_servers, settings.security.sandbox))
     return report([*found, *issues], inventory)
+
+
+def mcp_server_issues(
+    mcp_servers: Sequence[MCPServerConfigBase], sandbox: SubprocessSandbox
+) -> Iterator[CheckIssue]:
+    """Warnings for MCP servers relying on broad default tool, env or sandbox settings.
+
+    The defaults stay unchanged in ``0.2`` for compatibility (explicit ``allowed_tools``,
+    ``env_allowlist`` and ``wrapper`` are opt-in), so ``check`` reports them as warnings.
+    """
+    default_env = ", ".join(MCP_DEFAULT_ENV)
+    for server in mcp_servers:
+        if (warning := server.allowed_tools_warning) is not None:
+            yield CheckIssue(
+                severity="warning",
+                code="MCP_WILDCARD_ALLOWED_TOOLS",
+                message=warning,
+                field=f"mcp_servers.{server.name}.allowed_tools",
+                name=server.name,
+                suggestion="list the specific tool names the agent needs",
+            )
+        if not isinstance(server, MCPStdioServerConfig):
+            continue
+        effective = server.sandbox or sandbox
+        if effective.env_allowlist is None:
+            yield CheckIssue(
+                severity="warning",
+                code="MCP_STDIO_DEFAULT_ENV",
+                message=(
+                    f"stdio MCP server {server.name!r} inherits the default environment "
+                    f"({default_env}); set env_allowlist explicitly (for example ['PATH'] or []) "
+                    "to avoid passing variables such as HOME and SHELL"
+                ),
+                field=f"mcp_servers.{server.name}.sandbox.env_allowlist",
+                name=server.name,
+                suggestion="set sandbox.env_allowlist or security.sandbox.env_allowlist",
+            )
+        if not effective.wrapper:
+            yield CheckIssue(
+                severity="warning",
+                code="MCP_STDIO_NO_SANDBOX_WRAPPER",
+                message=(
+                    f"stdio MCP server {server.name!r} has no sandbox wrapper, so it runs with "
+                    "the Runtime user's file and network access; on Windows, POSIX resource "
+                    "limits, the sandbox launcher, process groups and wrappers such as bwrap, "
+                    "nsjail, firejail and sandbox-exec are unavailable"
+                ),
+                field=f"mcp_servers.{server.name}.sandbox.wrapper",
+                name=server.name,
+                suggestion="configure sandbox.wrapper (and security.sandbox.required: true)",
+            )
 
 
 def hook_provider_issues(
