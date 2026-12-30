@@ -212,6 +212,7 @@ class MCPClientManager:
         self._oauth_connect_locks: dict[MCPTokenKey, asyncio.Lock] = {}
         self._max_oauth_connections = max_oauth_connections
         self._discovered_servers: set[str] = set()
+        self._warned_wildcard_servers: set[str] = set()
         if oauth is not None:
             oauth.on_disconnect(self._drop_oauth_connection)
 
@@ -496,8 +497,12 @@ class MCPClientManager:
             conn = await self.connect(name, tenant_id=tenant_id, user_id=user_id)
             config = conn.config
             session = conn.session
-            if (warning := config.allowed_tools_warning) is not None:
+            if (
+                name not in self._warned_wildcard_servers
+                and (warning := config.allowed_tools_warning) is not None
+            ):
                 logger.warning(warning)
+                self._warned_wildcard_servers.add(name)
 
             try:
                 raw_tools: list[Any] = []

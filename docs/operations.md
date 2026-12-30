@@ -3222,18 +3222,23 @@ macOS); on Windows (`POSIX` false in `security/sandbox.py`):
 
 - `limits` is refused: the call fails with `ConfigurationError` ("resource limits are supported
   on POSIX only") before anything starts;
-- there is no launcher: `env_allowlist` still filters the environment the child is started with,
-  and a `wrapper` is still put in front of the command, but the wrappers named above (`bwrap`,
-  `nsjail`, `firejail`, `sandbox-exec`) are Linux and macOS programs;
+- there is no launcher: `env_allowlist` filters what the Runtime passes to the MCP SDK, but the
+  SDK adds its own default environment variables back on Windows; a `wrapper` is still put in front
+  of the command, though the wrappers named above (`bwrap`, `nsjail`, `firejail`, `sandbox-exec`)
+  are Linux and macOS programs;
 - children do not start in a new session, and a timeout or cancellation kills only the child,
   not processes it started.
 
 `algen-agent-runtime check` reports `MCP_STDIO_DEFAULT_ENV` for a stdio server with no explicit
-`env_allowlist` (it still inherits the `0.2` default list, including `HOME` and `SHELL`),
-`MCP_STDIO_NO_SANDBOX_WRAPPER` for a stdio server with no `wrapper` (also logged when connecting
-on non-POSIX platforms such as Windows), and `MCP_WILDCARD_ALLOWED_TOOLS` for any MCP server whose
-`allowed_tools` contains `"*"`. All three are warnings so existing `0.2` configurations continue
-to pass.
+`env_allowlist` (it still inherits the `0.2` default list, including `HOME` and `SHELL`; set
+`security.sandbox.env_allowlist` rather than a partial per-server `sandbox`, which replaces
+`security.sandbox`, and note that on Windows the MCP SDK adds its own default variables back),
+`MCP_STDIO_NO_SANDBOX_WRAPPER` for a stdio server with no `wrapper` (with
+`security.sandbox.required: true` it is refused at start with `PolicyDeniedError` instead of running
+unsandboxed; otherwise it is also logged when connecting on non-POSIX platforms such as Windows),
+and `MCP_WILDCARD_ALLOWED_TOOLS` for any MCP server whose `allowed_tools` contains `"*"` (also
+logged once per server at discovery). All three are warnings so existing `0.2` configurations
+continue to pass.
 
 Run untrusted stdio servers and `core.subprocess` on Linux with a wrapper.
 

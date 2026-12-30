@@ -28,7 +28,7 @@ from algen_agent_runtime.orchestration.validation import (
     closest,
     unknown_agent_components,
 )
-from algen_agent_runtime.security.sandbox import MCP_DEFAULT_ENV, SubprocessSandbox
+from algen_agent_runtime.security.sandbox import MCP_DEFAULT_ENV, SandboxSettings
 from algen_agent_runtime.workflows.contracts import (
     TOOL_HANDLER_PREFIX,
     WorkflowManifest,
@@ -189,7 +189,7 @@ def check_project(
 
 
 def mcp_server_issues(
-    mcp_servers: Sequence[MCPServerConfigBase], sandbox: SubprocessSandbox
+    mcp_servers: Sequence[MCPServerConfigBase], sandbox: SandboxSettings
 ) -> Iterator[CheckIssue]:
     """Warnings for MCP servers relying on broad default tool, env or sandbox settings.
 
@@ -211,31 +211,55 @@ def mcp_server_issues(
             continue
         effective = server.sandbox or sandbox
         if effective.env_allowlist is None:
+            suggestion = (
+                "set sandbox.env_allowlist on this server"
+                if server.sandbox is not None
+                else (
+                    "set security.sandbox.env_allowlist (if you add a per-server sandbox instead, "
+                    "copy security.sandbox.wrapper, limits and working_directory into it, because "
+                    "a per-server sandbox replaces security.sandbox)"
+                )
+            )
             yield CheckIssue(
                 severity="warning",
                 code="MCP_STDIO_DEFAULT_ENV",
                 message=(
                     f"stdio MCP server {server.name!r} inherits the default environment "
                     f"({default_env}); set env_allowlist explicitly (for example ['PATH'] or []) "
-                    "to avoid passing variables such as HOME and SHELL"
+                    "to avoid passing variables such as HOME and SHELL on POSIX (on Windows there "
+                    "is no launcher, so the MCP SDK adds its own default variables back)"
                 ),
                 field=f"mcp_servers.{server.name}.sandbox.env_allowlist",
                 name=server.name,
-                suggestion="set sandbox.env_allowlist or security.sandbox.env_allowlist",
+                suggestion=suggestion,
             )
         if not effective.wrapper:
-            yield CheckIssue(
-                severity="warning",
-                code="MCP_STDIO_NO_SANDBOX_WRAPPER",
-                message=(
+            if sandbox.required:
+                message = (
+                    f"stdio MCP server {server.name!r} has no sandbox wrapper and will be "
+                    "refused at start (PolicyDeniedError) because security.sandbox.required is "
+                    "true"
+                )
+                suggestion = (
+                    "configure sandbox.wrapper on this server"
+                    if server.sandbox is not None
+                    else "configure security.sandbox.wrapper or sandbox.wrapper"
+                )
+            else:
+                message = (
                     f"stdio MCP server {server.name!r} has no sandbox wrapper, so it runs with "
                     "the Runtime user's file and network access; on Windows, POSIX resource "
                     "limits, the sandbox launcher, process groups and wrappers such as bwrap, "
                     "nsjail, firejail and sandbox-exec are unavailable"
-                ),
+                )
+                suggestion = "configure sandbox.wrapper (and security.sandbox.required: true)"
+            yield CheckIssue(
+                severity="warning",
+                code="MCP_STDIO_NO_SANDBOX_WRAPPER",
+                message=message,
                 field=f"mcp_servers.{server.name}.sandbox.wrapper",
                 name=server.name,
-                suggestion="configure sandbox.wrapper (and security.sandbox.required: true)",
+                suggestion=suggestion,
             )
 
 

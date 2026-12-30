@@ -822,10 +822,15 @@ async def test_mcp_discover_tools_logs_wildcard_warning(caplog: pytest.LogCaptur
             session_factory=session_factory,
         )
         await wildcard_mgr.discover_tools()
-        assert any(
-            "wildcard_srv" in r.getMessage() and "allowed_tools" in r.getMessage()
+        # A repeat call still logs the wildcard warning only once per server.
+        with pytest.raises(ConflictError):
+            await wildcard_mgr.discover_tools()
+        wildcard_warnings = [
+            r
             for r in caplog.records
-        )
+            if "wildcard_srv" in r.getMessage() and "allowed_tools" in r.getMessage()
+        ]
+        assert len(wildcard_warnings) == 1
 
 
 @pytest.mark.asyncio
