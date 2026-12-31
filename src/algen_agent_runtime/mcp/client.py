@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -38,7 +39,12 @@ from algen_agent_runtime.security.network import (
     create_safe_http_client,
 )
 from algen_agent_runtime.security.redaction import redact_error_text, redact_held
-from algen_agent_runtime.security.sandbox import MCP_DEFAULT_ENV, SandboxSettings, prepare_command
+from algen_agent_runtime.security.sandbox import (
+    MCP_DEFAULT_ENV,
+    POSIX,
+    SandboxSettings,
+    prepare_command,
+)
 from algen_agent_runtime.tools.contracts import (
     Idempotency,
     SideEffect,
@@ -51,6 +57,8 @@ from algen_agent_runtime.tools.contracts import (
 SAFE_ENV_PASSTHROUGH = set(MCP_DEFAULT_ENV)
 # The shortest secret value a tool masks when its server echoes it back.
 _MIN_HELD_CHARS = 8
+
+logger = logging.getLogger(__name__)
 
 
 def _resolve_secret(reference: str, environment: Mapping[str, str] | None = None) -> str:
@@ -204,6 +212,7 @@ class MCPClientManager:
         self._oauth_connect_locks: dict[MCPTokenKey, asyncio.Lock] = {}
         self._max_oauth_connections = max_oauth_connections
         self._discovered_servers: set[str] = set()
+        self._warned_wildcard_servers: set[str] = set()
         if oauth is not None:
             oauth.on_disconnect(self._drop_oauth_connection)
 
@@ -294,10 +303,11 @@ class MCPClientManager:
                 assert isinstance(config, MCPStdioServerConfig)
                 # The sandbox policy is checked before the optional package is imported.
                 sandbox = self._security.sandbox if self._security else SandboxSettings()
+                effective_sandbox = config.sandbox or sandbox
                 prepared = prepare_command(
                     config.command,
                     config.args,
-                    policy=config.sandbox or sandbox,
+                    policy=effective_sandbox,
                     required=sandbox.required,
                     # env:// values resolve here, before the optional package is imported.
                     explicit_env={
@@ -312,6 +322,13 @@ class MCPClientManager:
                     default_env=MCP_DEFAULT_ENV,
                     label=f"MCP server {config.name!r}",
                 )
+                if not POSIX and not effective_sandbox.wrapper:
+                    logger.warning(
+                        "stdio MCP server %r has no sandbox wrapper and no OS isolation on "
+                        "non-POSIX platforms; POSIX resource limits, the sandbox launcher and "
+                        "process groups are unavailable",
+                        config.name,
+                    )
                 try:
                     from mcp import ClientSession, StdioServerParameters
                     from mcp.client.stdio import stdio_client
@@ -480,6 +497,12 @@ class MCPClientManager:
             conn = await self.connect(name, tenant_id=tenant_id, user_id=user_id)
             config = conn.config
             session = conn.session
+            if (
+                name not in self._warned_wildcard_servers
+                and (warning := config.allowed_tools_warning) is not None
+            ):
+                logger.warning(warning)
+                self._warned_wildcard_servers.add(name)
 
             try:
                 raw_tools: list[Any] = []

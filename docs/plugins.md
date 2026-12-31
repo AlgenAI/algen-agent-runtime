@@ -215,7 +215,13 @@ since 0.2.0b1 the engine itself binds each approval to the exact call and refuse
 arguments differ ([approvals bind the exact call](multi-agent-workflows.md#approvals-bind-the-exact-call)).
 
 It also warns `JWT_AUDIENCE_MISSING` (since 0.2.0b4) when `api.auth_mode: jwt` uses an asymmetric
-algorithm without `api.jwt_audience`.
+algorithm without `api.jwt_audience`, and warns on broad MCP server defaults:
+
+| Code | Meaning |
+| --- | --- |
+| `MCP_WILDCARD_ALLOWED_TOOLS` | An MCP server's `allowed_tools` contains `"*"`, exposing every tool it advertises (also logged once per server when `discover_tools` runs). |
+| `MCP_STDIO_DEFAULT_ENV` | A stdio MCP server inherits the default environment because `env_allowlist` is unset. Set `security.sandbox.env_allowlist` (adding a per-server `sandbox` replaces `security.sandbox`, so copy any global `wrapper`, `limits` and `working_directory` into it). On Windows there is no launcher, so the MCP SDK adds its own default variables back. |
+| `MCP_STDIO_NO_SANDBOX_WRAPPER` | A stdio MCP server has no sandbox `wrapper`. With `security.sandbox.required: true`, the server is refused at start (`PolicyDeniedError`); otherwise it runs with the Runtime user's file and network access. |
 
 It also reads the Python under `--project-root` (skipping tests, virtual environments and hidden
 directories, and running none of it) and warns about what Studio will not run or cannot see:

@@ -298,3 +298,156 @@ def test_an_untrusted_hook_provider_is_reported(
     config.write_text("security:\n  trusted_plugin_prefixes: [project_hooks]\n" + workflow)
     trusted = check_project((config,), profile=profile)  # type: ignore[arg-type]
     assert not [item for item in trusted.issues if item.code == "HOOK_PROVIDER_UNTRUSTED"]
+
+
+def test_mcp_default_warnings_are_reported_and_cleared(tmp_path: Path) -> None:
+    config = tmp_path / "agent.yaml"
+    config.write_text(
+        textwrap.dedent(
+            """
+            mcp_servers:
+              - name: local_srv
+                transport: stdio
+                command: server
+              - name: remote_srv
+                transport: streamable_http
+                url: https://mcp.example.com/mcp
+            """
+        )
+    )
+    report = check_project((config,), profile="standalone")
+    assert report.ok
+    by_server: dict[str | None, set[str]] = {}
+    for issue in report.issues:
+        if issue.code.startswith("MCP_"):
+            assert issue.severity == "warning"
+            by_server.setdefault(issue.name, set()).add(issue.code)
+    assert by_server["local_srv"] == {
+        "MCP_WILDCARD_ALLOWED_TOOLS",
+        "MCP_STDIO_DEFAULT_ENV",
+        "MCP_STDIO_NO_SANDBOX_WRAPPER",
+    }
+    assert by_server["remote_srv"] == {"MCP_WILDCARD_ALLOWED_TOOLS"}
+
+    hardened = tmp_path / "hardened.yaml"
+    hardened.write_text(
+        textwrap.dedent(
+            """
+            security:
+              sandbox:
+                env_allowlist: [PATH]
+                wrapper: [bwrap, --unshare-all, --]
+            mcp_servers:
+              - name: local_srv
+                transport: stdio
+                command: server
+                allowed_tools: [echo]
+              - name: remote_srv
+                transport: streamable_http
+                url: https://mcp.example.com/mcp
+                allowed_tools: [lookup]
+            """
+        )
+    )
+    clean_report = check_project((hardened,), profile="standalone")
+    assert clean_report.ok
+    assert not [issue for issue in clean_report.issues if issue.code.startswith("MCP_")]
+
+    per_server = tmp_path / "per_server.yaml"
+    per_server.write_text(
+        textwrap.dedent(
+            """
+            mcp_servers:
+              - name: local_srv
+                transport: stdio
+                command: server
+                allowed_tools: [echo]
+                sandbox:
+                  env_allowlist: []
+                  wrapper: [sandbox-exec, -f, /etc/algen/mcp.sb]
+            """
+        )
+    )
+    per_server_report = check_project((per_server,), profile="standalone")
+    assert per_server_report.ok
+    assert not [issue for issue in per_server_report.issues if issue.code.startswith("MCP_")]
+
+
+def test_mcp_default_env_suggestion_warns_about_sandbox_replacement(tmp_path: Path) -> None:
+    global_wrapped = tmp_path / "global_wrapped.yaml"
+    global_wrapped.write_text(
+        textwrap.dedent(
+            """
+            security:
+              sandbox:
+                wrapper: [bwrap, --unshare-all, --]
+                limits:
+                  cpu_seconds: 30
+            mcp_servers:
+              - name: local_srv
+                transport: stdio
+                command: server
+                allowed_tools: [echo]
+            """
+        )
+    )
+    report = check_project((global_wrapped,), profile="standalone")
+    [env_issue] = [issue for issue in report.issues if issue.code == "MCP_STDIO_DEFAULT_ENV"]
+    assert env_issue.suggestion is not None
+    assert "security.sandbox.env_allowlist" in env_issue.suggestion
+    assert "replaces security.sandbox" in env_issue.suggestion
+    assert "wrapper" in env_issue.suggestion and "limits" in env_issue.suggestion
+    assert "MCP SDK" in env_issue.message
+
+    partial_override = tmp_path / "partial_override.yaml"
+    partial_override.write_text(
+        textwrap.dedent(
+            """
+            security:
+              sandbox:
+                wrapper: [bwrap, --unshare-all, --]
+                limits:
+                  cpu_seconds: 30
+            mcp_servers:
+              - name: local_srv
+                transport: stdio
+                command: server
+                allowed_tools: [echo]
+                sandbox:
+                  env_allowlist: [PATH]
+            """
+        )
+    )
+    override_report = check_project((partial_override,), profile="standalone")
+    codes = {issue.code for issue in override_report.issues if issue.code.startswith("MCP_")}
+    assert codes == {"MCP_STDIO_NO_SANDBOX_WRAPPER"}
+
+
+def test_mcp_required_sandbox_without_wrapper_reports_refusal(tmp_path: Path) -> None:
+    config = tmp_path / "required_no_wrapper.yaml"
+    config.write_text(
+        textwrap.dedent(
+            """
+            security:
+              sandbox:
+                required: true
+                env_allowlist: [PATH]
+            mcp_servers:
+              - name: local_srv
+                transport: stdio
+                command: server
+                allowed_tools: [echo]
+            """
+        )
+    )
+    report = check_project((config,), profile="standalone")
+    assert report.ok
+    [wrapper_issue] = [
+        issue for issue in report.issues if issue.code == "MCP_STDIO_NO_SANDBOX_WRAPPER"
+    ]
+    assert wrapper_issue.severity == "warning"
+    assert "refused at start" in wrapper_issue.message
+    assert "PolicyDeniedError" in wrapper_issue.message
+    assert "Runtime user's file and network access" not in wrapper_issue.message
+    assert wrapper_issue.suggestion is not None
+    assert "required: true" not in wrapper_issue.suggestion

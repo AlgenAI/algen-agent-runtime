@@ -39,6 +39,20 @@ class MCPServerConfigBase(StrictModel):
     tool_policies: dict[str, MCPToolPolicyOverride] = Field(default_factory=dict)
     trust_tool_annotations: bool = False
 
+    @property
+    def allowed_tools_warning(self) -> str | None:
+        """Why this server exposes every tool it advertises, or None when tools are listed.
+
+        ``'*'`` stays the default in ``0.2`` for compatibility, so it is reported by ``check``
+        and logged at discovery instead of rejected.
+        """
+        if "*" not in self.allowed_tools:
+            return None
+        return (
+            f"MCP server {self.name!r} allows all tools ('*'); list the tool names you need "
+            "in allowed_tools to reduce exposure"
+        )
+
 
 class MCPStdioServerConfig(MCPServerConfigBase):
     transport: Literal[MCPTransportType.STDIO] = MCPTransportType.STDIO
